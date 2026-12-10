@@ -6,7 +6,7 @@
 // - 接口不签名不加密, 只认 Cookie
 
 import { fetch } from 'scripting'
-import { CmccError, type Account, type FlowPart } from './types'
+import { CmccError, type Account, type FlowPart, type LedgerItem } from './types'
 
 // Keychain: unicom.login.<手机号> = { appId, token, cookie }
 const KEYCHAIN_LOGIN = 'unicom.login.'
@@ -17,6 +17,10 @@ const ORIGIN = 'https://m.client.10010.com'
 const P_ONLINE = '/mobileService/onLine.htm'
 const P_SUMMARY = '/mobileserviceimportant/home/queryUserInfoSeven'
 const P_DETAIL = '/servicequerybusiness/operationservice/queryOcsPackageFlowLeftContentRevisedInJune'
+// 余额详情 (本月实时话费 + 费用明细) 和套餐名; 在 mxx 主机, 表单字段留空即可
+const MXX = 'https://mxx.client.10010.com'
+const P_BALANCE = '/servicequerybusiness/balancenew/accountBalancenew.htm'
+const P_PACKAGE = '/servicequerybusiness/queryPackage/myPackage'
 const VERSION = 'iphone_c@13.0200'
 const UA = `ChinaUnicom4.x/13.2 (com.chinaunicom.mobilebusiness; iOS 18.0) Alamofire/4.7.3 unicom{version:${VERSION}}`
 
@@ -36,29 +40,36 @@ export async function loadUnicom(tel: string): Promise<Account> {
   }
 }
 
-// 余额必需; 流量明细失败时只少流量和语音
+// 余额必需; 流量明细失败时只少流量和语音, 余额详情 / 套餐失败时只少本月消费和套餐名
 async function queryAll(tel: string, cookie: string): Promise<Account> {
-  const [summary, detail] = await Promise.all([
-    call(`${P_SUMMARY}?version=${VERSION}&desmobiel=${tel}&showType=0`, cookie),
-    call(P_DETAIL, cookie, 'POST').catch(e => {
-      if (e instanceof CmccError && e.kind === 'auth') throw e
-      return null
-    }),
+  const optional = (p: Promise<any>) => p.catch(e => {
+    if (e instanceof CmccError && e.kind === 'auth') throw e
+    return null
+  })
+  const form = 'language=chinese&channel=client'
+  const [summary, detail, bal, pkg] = await Promise.all([
+    call(ORIGIN + `${P_SUMMARY}?version=${VERSION}&desmobiel=${tel}&showType=0`, cookie),
+    optional(call(ORIGIN + P_DETAIL, cookie, '')),
+    optional(call(MXX + P_BALANCE, cookie, form)),
+    optional(call(MXX + P_PACKAGE, cookie, form)),
   ])
   if (summary.code !== 'Y') throw new CmccError('auth', `余额查询返回 ${summary.code}`)
-  return buildAccount(tel, summary, detail)
+  return buildAccount(tel, summary, detail, bal, pkg)
 }
 
-async function call(path: string, cookie: string, method = 'GET'): Promise<any> {
+/** body 为 undefined 时 GET, 否则 POST 表单 */
+async function call(url: string, cookie: string, body?: string): Promise<any> {
+  const headers: Record<string, string> = { 'User-Agent': UA, Accept: 'application/json', Cookie: cookie }
+  if (body !== undefined) headers['Content-Type'] = 'application/x-www-form-urlencoded'
   let res: Response
   try {
-    res = await fetch(ORIGIN + path, { method, headers: { 'User-Agent': UA, Accept: 'application/json', Cookie: cookie } })
+    res = await fetch(url, body === undefined ? { headers } : { method: 'POST', headers, body })
   } catch (e) {
     throw new CmccError('network', `fetch failed: ${(e as Error).message}`)
   }
   if (!res.ok) throw new CmccError('network', `HTTP ${res.status}`)
   const text = await res.text()
-  console.log('[unicom]', path.split('?')[0].split('/').pop(), text.slice(0, 40))
+  console.log('[unicom]', url.split('?')[0].split('/').pop(), text.slice(0, 40))
   // Cookie 失效时返回纯文本 999999 / 999998
   if (/^\s*99999[89]\s*$/.test(text)) throw new CmccError('auth', `登录失效 [${text.trim()}]`)
   try {
@@ -121,7 +132,7 @@ function num(v: unknown): number | undefined {
   return Number.isNaN(n) ? undefined : n
 }
 
-function buildAccount(tel: string, summary: any, detail: any): Account {
+function buildAccount(tel: string, summary: any, detail: any, bal: any, pkg: any): Account {
   const items: any[] = summary?.data?.dataList ?? []
   const item = (type: string) => items.find(x => x.type === type)
   const balance = num(item('fee')?.number)
@@ -138,16 +149,37 @@ function buildAccount(tel: string, summary: any, detail: any): Account {
   const v = (detail?.resources ?? []).find((x: any) => String(x.type).toLowerCase() === 'voice')
   const vRemain = num(v?.remainResource), vUsed = num(v?.userResource)
 
+  const level = num(summary?.data?.levelNum)
+  const name = String(pkg?.data?.productName ?? '').replace(/套餐$/, '')
   return {
     balance,
+    monthFee: num(bal?.realfeecust),
     general: part('1'),
     targeted: part('2'),
     voice: vRemain !== undefined && vUsed !== undefined ? { total: vRemain + vUsed, used: vUsed, remain: vRemain } : undefined,
     points: num(item('point')?.number),
+    user: name || level ? { brand: name || undefined, starLevel: level || undefined } : undefined,
+    ledger: parseFees(bal?.realTimeFeeSpecialFlagThree),
     phoneTail: tel.slice(-4),
     stale: false,
     fetchedAt: Date.now(),
   }
+}
+
+// 本月费用明细: 嵌套的 bill { integrateitem, realfee }; 没有扣费时间, 记成本月 1 号, 金额大的在前
+function parseFees(tree: unknown): LedgerItem[] | undefined {
+  const d = new Date()
+  const time = new Date(d.getFullYear(), d.getMonth(), 1).getTime()
+  const items: LedgerItem[] = []
+  const walk = (x: any): void => {
+    if (Array.isArray(x)) return x.forEach(walk)
+    if (!x || typeof x !== 'object') return
+    const amount = num(x.bill?.realfee)
+    if (x.bill?.integrateitem && amount) items.push({ name: String(x.bill.integrateitem), amount, time })
+    Object.values(x).forEach(walk)
+  }
+  walk(tree)
+  return items.length ? items.sort((a, b) => b.amount - a.amount) : undefined
 }
 
 // ────────────────────────────────────────────────────────────
