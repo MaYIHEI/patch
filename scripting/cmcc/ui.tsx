@@ -4,7 +4,7 @@
 import { VStack, HStack, ZStack, Text, Spacer, Image, Button, Capsule, Rectangle, RoundedRectangle } from 'scripting'
 import type { Color, DynamicShapeStyle } from 'scripting'
 
-import { formatFlow, CmccError, type Account } from './api'
+import { formatFlow, CmccError, type Account, type Carrier } from './api'
 import type { Hist, Key } from './history'
 import type { Look, Family } from './settings'
 import { RefreshIntent, PageSetIntent } from './app_intents'
@@ -98,7 +98,7 @@ export function makeTheme(look: Look): Theme {
 export type Size = 's' | 'm' | 'l'
 
 /** 一个号: 参数里的备注名 + 数据或错误 + 本机历史 */
-export type Slot = { name: string; tel: string; account?: Account; error?: Error; hist?: Hist }
+export type Slot = { name: string; tel: string; carrier: Carrier; account?: Account; error?: Error; hist?: Hist }
 
 export type Ctx = {
   th: Theme
@@ -248,10 +248,26 @@ export function Root(props: { ctx: Ctx; spacing?: number; children?: any }) {
 // ─────────────────────────────────────────────────────────────
 // 小部件
 // ─────────────────────────────────────────────────────────────
-const LOGO_URL = 'https://raw.githubusercontent.com/MaYIHEI/pin/refs/heads/main/app/cmcc.png'
+export const CARRIER_NAME: Record<Carrier, string> = { cmcc: '中国移动', unicom: '中国联通' }
 
-export function Logo(props: { size: number }) {
-  return <Image imageUrl={LOGO_URL} resizable frame={{ width: props.size, height: props.size }} clipShape={{ type: 'rect', cornerRadius: props.size * 0.27 }} />
+/** 单号样式显示的号是哪家: 第一个有数据的号, 都没数据取第一个号 */
+export const carrierOf = (ctx: Ctx): Carrier => (primary(ctx) ?? ctx.slots[0])?.carrier ?? 'cmcc'
+
+export function Logo(props: { size: number; carrier: Carrier }) {
+  const url = `https://raw.githubusercontent.com/MaYIHEI/pin/refs/heads/main/app/${props.carrier}.png`
+  return <Image imageUrl={url} resizable frame={{ width: props.size, height: props.size }} clipShape={{ type: 'rect', cornerRadius: props.size * 0.27 }} />
+}
+
+/** 图标 + 运营商名; 多个号混着两家时用通用图标和「我的号码」 */
+export function Brand(props: { ctx: Ctx; size: number; slots: Slot[] }) {
+  const kinds = [...new Set(props.slots.map(s => s.carrier))]
+  const one = kinds.length === 1 ? kinds[0] : undefined
+  return (
+    <HStack spacing={props.size > 16 ? 5 : 6}>
+      {one ? <Logo size={props.size} carrier={one} /> : <Image systemName="simcard.2.fill" font={props.size * 0.8} foregroundStyle={props.ctx.th.t2} />}
+      <Text font={12} fontWeight="semibold" foregroundStyle={props.ctx.th.t1} lineLimit={1} minScaleFactor={0.85}>{one ? CARRIER_NAME[one] : '我的号码'}</Text>
+    </HStack>
+  )
 }
 
 /** 右上角: 数据时间 + 刷新; 点一下跳过缓存重查 */
@@ -271,12 +287,12 @@ export function SyncTap(props: { ctx: Ctx; t?: number; stale?: boolean }) {
 }
 
 /** 标题行: 图标 + 标题 + 灰字, 右边时间刷新 */
-export function Header(props: { ctx: Ctx; title?: string; sub?: string; right?: any }) {
+export function Header(props: { ctx: Ctx; sub?: string; right?: any }) {
   const { th } = props.ctx
+  const slot = primary(props.ctx) ?? props.ctx.slots[0]
   return (
     <HStack spacing={5}>
-      <Logo size={18} />
-      <Text font={12} fontWeight="semibold" foregroundStyle={th.t1} lineLimit={1} minScaleFactor={0.85}>{props.title ?? '中国移动'}</Text>
+      <Brand ctx={props.ctx} size={18} slots={slot ? [slot] : []} />
       {props.sub ? <Text font={11} foregroundStyle={th.t3} lineLimit={1}>{props.sub}</Text> : null}
       <Spacer minLength={4} />
       {props.right === undefined ? <SyncTap ctx={props.ctx} /> : props.right}
@@ -459,7 +475,7 @@ export const lockFg = (ctx: Ctx) => (ctx.inApp ? '#FFFFFF' : undefined)
 // ─────────────────────────────────────────────────────────────
 // 错误
 // ─────────────────────────────────────────────────────────────
-export function errorText(err: Error | undefined | null): { title: string; hint: string } {
+export function errorText(err: Error | undefined | null, carrier: Carrier = 'cmcc'): { title: string; hint: string } {
   if (!err) return { title: '未知错误', hint: '打开 Scripting 查看日志' }
   if (err instanceof CmccError) {
     if (err.kind === 'no_cred') {
@@ -467,7 +483,7 @@ export function errorText(err: Error | undefined | null): { title: string; hint:
         ? { title: '找不到账号', hint: `${err.message}, 检查小组件参数` }
         : { title: '未配置', hint: '打开 Scripting → 运行 cmcc 导入凭证' }
     }
-    if (err.kind === 'auth') return { title: '凭证失效', hint: '划掉中国移动 App 重开, 再到 Scripting 导入' }
+    if (err.kind === 'auth') return { title: '凭证失效', hint: `划掉${CARRIER_NAME[carrier]} App 重开, 再到 Scripting 导入` }
     if (err.kind === 'risk') return { title: '需要验证', hint: '打开中国移动 App 完成安全验证后再刷新' }
     if (err.kind === 'network') return { title: '网络错误', hint: '稍后自动重试' }
     if (err.kind === 'schema') return { title: '接口变化', hint: err.message.slice(0, 60) }
@@ -477,7 +493,7 @@ export function errorText(err: Error | undefined | null): { title: string; hint:
 
 export function ErrorBox(props: { ctx: Ctx; error?: Error }) {
   const { ctx } = props
-  const msg = errorText(props.error)
+  const msg = errorText(props.error, carrierOf(ctx))
   return (
     <VStack spacing={6} frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }}>
       <Image systemName="exclamationmark.triangle.fill" font={ctx.size === 's' ? 20 : 22} foregroundStyle={ORANGE as DynamicShapeStyle} />

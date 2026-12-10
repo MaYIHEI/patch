@@ -1,7 +1,7 @@
 // cmcc / slots.ts
 // 按样式和参数决定查哪几个号; 小组件和 App 内预览共用
 
-import { loadAccount, listAccounts, readCache, CmccError } from './api'
+import { loadAccount, listAccounts, readCache, carrierOf, CmccError } from './api'
 import { histOf } from './history'
 import { getNames } from './settings'
 import { MULTI, type AccountRef, type StyleDef } from './styles/index'
@@ -11,7 +11,7 @@ import type { Slot } from './ui'
 export async function loadSlots(style: StyleDef, refs: AccountRef[]): Promise<Slot[]> {
   const tels = listAccounts()
   const names = getNames()
-  if (!tels.length) return [{ name: '中国移动', tel: '', error: new CmccError('no_cred', '未导入登录凭证') }]
+  if (!tels.length) return [{ name: '中国移动', tel: '', carrier: 'cmcc', error: new CmccError('no_cred', '未导入登录凭证') }]
   const multi = MULTI.includes(style.id)
   const want: AccountRef[] = multi
     ? (refs.length ? refs : tels.map(t => ({ tail: t })))
@@ -20,10 +20,11 @@ export async function loadSlots(style: StyleDef, refs: AccountRef[]): Promise<Sl
     const tel = tels.find(t => t.endsWith(r.tail)) ?? ''
     // 参数里写的备注优先, 其次设置页的备注
     const name = r.name ?? names[tel] ?? `尾号 ${(tel || r.tail).slice(-4)}`
+    const carrier = carrierOf(tel)
     try {
-      return { name, tel, account: await loadAccount(r.tail), hist: tel ? histOf(tel) : undefined }
+      return { name, tel, carrier, account: await loadAccount(r.tail), hist: tel ? histOf(tel) : undefined }
     } catch (e) {
-      return { name, tel, error: e as Error }
+      return { name, tel, carrier, error: e as Error }
     }
   }))
 }
@@ -31,7 +32,7 @@ export async function loadSlots(style: StyleDef, refs: AccountRef[]): Promise<Sl
 /** 打开 App 时先显示上次的查询结果, 联网回来再刷新, 免得账号页先空几秒 */
 export function cachedSlots(): Slot[] {
   const names = getNames()
-  return listAccounts().map(tel => ({ name: names[tel] ?? `尾号 ${tel.slice(-4)}`, tel, account: readCache(tel) ?? undefined, hist: histOf(tel) }))
+  return listAccounts().map(tel => ({ name: names[tel] ?? `尾号 ${tel.slice(-4)}`, tel, carrier: carrierOf(tel), account: readCache(tel) ?? undefined, hist: histOf(tel) }))
 }
 
 /** 示例: 样式库预览用; 主号通用、定向、语音都有, 副号欠费且只有通用和语音 */
@@ -46,7 +47,7 @@ export function sampleSlots(): Slot[] {
   } as any
   return [
     {
-      name: '主号', tel: '13800000001', hist,
+      name: '主号', tel: '13800000001', carrier: 'cmcc', hist,
       account: {
         balance: 128.5, monthFee: 46, phoneTail: '0001', stale: false, fetchedAt: now, points: 2680,
         general: { totalMB: 102400, usedMB: 36000, remainMB: 66400 },
@@ -60,7 +61,7 @@ export function sampleSlots(): Slot[] {
       },
     },
     {
-      name: '副号', tel: '13800000002', hist,
+      name: '副号', tel: '13800000002', carrier: 'cmcc', hist,
       account: {
         balance: -12.6, monthFee: 28.3, phoneTail: '0002', stale: false, fetchedAt: now, points: 420,
         general: { totalMB: 5120, usedMB: 1100, remainMB: 4020 },

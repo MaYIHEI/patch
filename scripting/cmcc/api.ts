@@ -1,5 +1,5 @@
 // cmcc / api.ts
-// 中国移动账号数据查询
+// 账号数据查询 (中国移动; 联通见 unicom.ts)
 //
 // 职责:
 // - 从 BoxJS 导入登录凭证 (一次性), 存进 Keychain
@@ -46,62 +46,9 @@ const P_ACCOUNT = '/biz-orange/BH/accoutQry/getAccoutInfo'   // 账本: 实时�
 // 运行时还原的常量串: [UA, SG, L1, L2, L3, B1, B2, B3]
 const [UA, SG, L1, L2, L3, B1, B2, B3] = _s('9/2DpUlEAS3F4YfsETNIcoqwutOxaXYQMtip07l+RVdmg6Ta8wldDC3B58zzDzZXba/2/pm9W3AScuH2k6REfgAs5fmPqEBmFizW6o+vLHMyLj7ayq6MZiwnOeWhp6Q9Riwcm+CqmB5gO3CWy7iQbQ4zEB3ryM+FSEsZAsjDortlHwgK4e6YuG14I3fU46K1HWEQPAuOyJqwVlgfZfjCxqFCW2Fxnrfe/B81UHSQsdb1HQsi').split('\n')
 
-// ────────────────────────────────────────────────────────────
-// 对外类型
-// ────────────────────────────────────────────────────────────
-export type FlowPart = {
-  /** 单位 MB */
-  totalMB: number
-  usedMB: number
-  remainMB: number
-}
-
-export type UserInfo = {
-  /** 品牌, 如 "动感地带" */
-  brand?: string
-  /** 星级, 如 1 */
-  starLevel?: number
-  /** 星级积分 */
-  starScore?: number
-  /** 归属, 如 "上海移动" */
-  channel?: string
-  /** 网龄, 单位年, 如 5.3 */
-  netYears?: number
-}
-
-export type LedgerItem = { name: string; amount: number; time: number }
-
-export type Account = {
-  /** 话费余额, 元 */
-  balance: number
-  /** 本月消费, 元 */
-  monthFee?: number
-  /** 通用流量 */
-  general?: FlowPart
-  /** 定向流量 */
-  targeted?: FlowPart
-  /** 语音, 单位分钟; 套餐没有语音时为 undefined */
-  voice?: { total: number; used: number; remain: number }
-  points?: number
-  user?: UserInfo
-  /** 账本里的扣费记录, 新的在前; 如「本月实时话费」*/
-  ledger?: LedgerItem[]
-  /** 尾号 4 位 */
-  phoneTail: string
-  stale: boolean
-  fetchedAt: number
-}
-
-export type ErrorKind = 'no_cred' | 'auth' | 'risk' | 'network' | 'schema'
-
-export class CmccError extends Error {
-  kind: ErrorKind
-  constructor(kind: ErrorKind, message: string) {
-    super(message)
-    this.kind = kind
-    this.name = 'CmccError'
-  }
-}
+export * from './types'
+import { CmccError, type Account, type Carrier, type FlowPart, type LedgerItem } from './types'
+import { isUnicom, loadUnicom, saveUnicom, removeUnicom, BOXJS_UNICOM } from './unicom'
 
 // ────────────────────────────────────────────────────────────
 // 主入口
@@ -113,14 +60,12 @@ export async function loadAccount(selector?: string): Promise<Account> {
   const want = selector?.trim()
   const tel = want ? tels.find(t => t.endsWith(want)) : tels[0]
   if (!tel) throw new CmccError('no_cred', `没有尾号 ${want} 的账号`)
-  const login = Keychain.get(KEYCHAIN_LOGIN + tel)!
-  const query = queryFromLogin(login)
 
   const cached = readCache(tel)
   if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return { ...cached, stale: false }
 
   try {
-    const account = await withSession(tel, login, cookie => queryAll(cookie, query))
+    const account = isUnicom(tel) ? await loadUnicom(tel) : await loadCmcc(tel)
     writeCache(tel, account)
     record(tel, account)
     return account
@@ -128,6 +73,14 @@ export async function loadAccount(selector?: string): Promise<Account> {
     if (cached && Date.now() - cached.fetchedAt < STALE_OK_MS) return { ...cached, stale: true }
     throw err
   }
+}
+
+/** 按导入的凭证认运营商 */
+export const carrierOf = (tel: string): Carrier => (isUnicom(tel) ? 'unicom' : 'cmcc')
+
+async function loadCmcc(tel: string): Promise<Account> {
+  const login = Keychain.get(KEYCHAIN_LOGIN + tel)!
+  return withSession(tel, login, cookie => queryAll(cookie, queryFromLogin(login)))
 }
 
 // 先用上次的会话查; 查不动 (过期 / 被踢) 再续登重试一次
@@ -382,7 +335,7 @@ async function readBoxJS(host: string, key: string): Promise<string> {
   }
   if (!res.ok) throw new CmccError('network', `BoxJS HTTP ${res.status}`)
   const json = await res.json() as { val?: string }
-  if (!json.val) throw new CmccError('no_cred', `BoxJS 里没有 ${key}, 先打开中国移动 App 让签到插件抓取`)
+  if (!json.val) throw new CmccError('no_cred', `BoxJS 里没有 ${key}`)
   return json.val
 }
 
@@ -405,33 +358,47 @@ export function setAccountOrder(tels: string[]): void {
   Keychain.set(KEYCHAIN_ACCOUNTS, JSON.stringify(tels))
 }
 
+// BoxJS 里没有这个键时当作 0 个号, 其他错误照常抛出
+const orNone = (e: unknown): string[] => {
+  if (e instanceof CmccError && e.kind === 'no_cred') return []
+  throw e
+}
+
 /**
- * 导入 BoxJS 里的全部账号; 同号覆盖, 新号追加. 返回导入的手机号
- * cmcc_login 是登录信封数组 (paperclip r5 起); 旧版是单个信封
+ * 导入 BoxJS 里的全部移动号和联通号; 同号覆盖, 新号追加. 返回导入的手机号
+ * cmcc_login 是登录信封数组 (paperclip r5 起); 旧版是单个信封. unicom_login 见 unicom.ts
  */
 export async function importFromBoxJS(host: string): Promise<string[]> {
-  const raw = await readBoxJS(host, BOXJS_LOGIN)
-  const parsed = JSON.parse(raw)
-  const logins: string[] = Array.isArray(parsed) ? parsed : [raw]
+  const cmcc = await readBoxJS(host, BOXJS_LOGIN).then(importCmcc, orNone)
+  const unicom = await readBoxJS(host, BOXJS_UNICOM).then(raw => saveUnicom(JSON.parse(raw)), orNone)
+  const imported = [...cmcc, ...unicom]
+  if (!imported.length) throw new CmccError('no_cred', 'BoxJS 里没有中国移动或中国联通的 Cookie, 先打开对应 App 让插件抓取')
   const tels = listAccounts()
-  const imported: string[] = []
-  for (const login of logins) {
-    const { xk, tel } = JSON.parse(login)
-    if (!xk || !tel) throw new CmccError('schema', 'BoxJS 里的凭证格式不对')
+  for (const tel of imported) {
     if (!tels.includes(tel)) tels.push(tel)
-    Keychain.set(KEYCHAIN_LOGIN + tel, login)
-    Keychain.remove(KEYCHAIN_SESSION + tel)
     AppStorage.remove(CACHE_KEY + tel)
-    imported.push(tel)
   }
   Keychain.set(KEYCHAIN_ACCOUNTS, JSON.stringify(tels))
   return imported
+}
+
+function importCmcc(raw: string): string[] {
+  const parsed = JSON.parse(raw)
+  const logins: string[] = Array.isArray(parsed) ? parsed : [raw]
+  return logins.map(login => {
+    const { xk, tel } = JSON.parse(login)
+    if (!xk || !tel) throw new CmccError('schema', 'BoxJS 里的凭证格式不对')
+    Keychain.set(KEYCHAIN_LOGIN + tel, login)
+    Keychain.remove(KEYCHAIN_SESSION + tel)
+    return tel
+  })
 }
 
 export async function removeAccount(tel: string): Promise<void> {
   Keychain.set(KEYCHAIN_ACCOUNTS, JSON.stringify(listAccounts().filter(t => t !== tel)))
   Keychain.remove(KEYCHAIN_LOGIN + tel)
   Keychain.remove(KEYCHAIN_SESSION + tel)
+  removeUnicom(tel)
   AppStorage.remove(CACHE_KEY + tel)
   clearHistory(tel)
   setName(tel, '')

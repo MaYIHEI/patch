@@ -5,7 +5,7 @@ import { VStack, HStack, Text, Spacer, Image, Button, Rectangle } from 'scriptin
 import type { DynamicShapeStyle } from 'scripting'
 
 import {
-  Root, Header, Logo, SyncTap, Tabs, pageIndex, Num, Label, Cell, Stat, Bar, MeterLine, MeterStack, ErrorBox, errorText, metersOf, amount, totalText, balanceColor, balanceLabel, pointsText, RED, ORANGE, type Ctx, type Slot,
+  Root, Header, Brand, SyncTap, Tabs, pageIndex, Num, Label, Cell, Stat, Bar, MeterLine, MeterStack, ErrorBox, errorText, metersOf, amount, totalText, balanceColor, balanceLabel, pointsText, RED, ORANGE, type Ctx, type Slot,
 } from '../ui'
 import { PageIntent } from '../app_intents'
 import { NoData } from './basic'
@@ -15,7 +15,7 @@ const dyn = (x: any) => x as DynamicShapeStyle
 /** 某个号查询失败时那一格 */
 function SlotError(props: { ctx: Ctx; slot: Slot }) {
   const { ctx } = props
-  const msg = errorText(props.slot.error)
+  const msg = errorText(props.slot.error, props.slot.carrier)
   return (
     <VStack alignment="leading" spacing={4} frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}>
       <Label ctx={ctx} text={props.slot.name} />
@@ -124,8 +124,7 @@ export function PagerStyle(props: { ctx: Ctx }) {
   const a = s.account
   const top = (
     <HStack spacing={6}>
-      <Logo size={16} />
-      <Text font={12} fontWeight="semibold" foregroundStyle={ctx.th.t1} lineLimit={1}>中国移动</Text>
+      <Brand ctx={ctx} size={16} slots={[s]} />
       <Tabs ctx={ctx} index={i} />
       <Spacer minLength={4} />
       {slots.length > 1 ? <PageTap ctx={ctx} step={1} icon="chevron.right" /> : null}

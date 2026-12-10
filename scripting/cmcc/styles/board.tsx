@@ -6,7 +6,7 @@ import { VStack, HStack, Text, Spacer } from 'scripting'
 import type { DynamicShapeStyle } from 'scripting'
 
 import {
-  Root, Header, Logo, SyncTap, Section, Tabs, Num, Label, Cell, Bar, ErrorBox, errorText, pageIndex, metersOf, amount, totalText, month, forecast, md, starText, pointsText, netText,
+  Root, Header, Brand, SyncTap, Section, Tabs, Num, Label, Cell, Bar, ErrorBox, errorText, pageIndex, metersOf, amount, totalText, month, forecast, md, starText, pointsText, netText,
   balanceColor, balanceLabel, RED, type Ctx, type Meter, type Slot,
 } from '../ui'
 import type { Account } from '../api'
@@ -120,8 +120,7 @@ function Top(props: { ctx: Ctx; a: Account; index: number }) {
   const sub = [a.user?.brand, a.user?.starLevel ? starText(a) : ''].filter(Boolean).join(' · ')
   return (
     <HStack spacing={6}>
-      <Logo size={16} />
-      <Text font={12} fontWeight="semibold" foregroundStyle={ctx.th.t1} lineLimit={1}>中国移动</Text>
+      <Brand ctx={ctx} size={16} slots={[ctx.slots[props.index] ?? ctx.slots[0]]} />
       {ctx.slots.length > 1 ? <Tabs ctx={ctx} index={props.index} /> : <Text font={11} foregroundStyle={ctx.th.t3} lineLimit={1}>{sub}</Text>}
       <Spacer minLength={4} />
       <SyncTap ctx={ctx} t={a.fetchedAt} stale={a.stale} />
@@ -279,8 +278,7 @@ function DualTop(props: { ctx: Ctx; slots: Slot[] }) {
   const loaded = props.slots.filter(s => s.account).map(s => s.account!)
   return (
     <HStack spacing={6}>
-      <Logo size={16} />
-      <Text font={12} fontWeight="semibold" foregroundStyle={ctx.th.t1} lineLimit={1}>中国移动</Text>
+      <Brand ctx={ctx} size={16} slots={props.slots} />
       <Text font={10} foregroundStyle={ctx.th.t3} lineLimit={1}>{`${resetDays()} 天后重置`}</Text>
       <Spacer minLength={4} />
       <SyncTap ctx={ctx} t={Math.min(...loaded.map(a => a.fetchedAt))} stale={loaded.some(a => a.stale)} />
@@ -289,7 +287,7 @@ function DualTop(props: { ctx: Ctx; slots: Slot[] }) {
 }
 
 function DualFail(props: { ctx: Ctx; slot: Slot }) {
-  const msg = errorText(props.slot.error)
+  const msg = errorText(props.slot.error, props.slot.carrier)
   return <Text font={11} foregroundStyle={props.ctx.th.t2} lineLimit={2}>{`${props.slot.name} · ${msg.title}: ${msg.hint}`}</Text>
 }
 

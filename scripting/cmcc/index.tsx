@@ -38,14 +38,14 @@ import type { Color } from 'scripting'
 import { importFromBoxJS, removeAccount, clearCache, listAccounts, setAccountOrder, feeRaw, CmccError } from './api'
 import { Page, Card, Stage, Grid, Block, Panel, NavTile, Group, ActionRow, InfoRow, PickerRow, Chip, SmallButton } from './kit'
 import { getData, setData, getLook, setLook, getDefaults, setDefault, getNames, setName, RECOMMENDED_BG, type Look, type Family, type DataPrefs } from './settings'
-import { metersOf, amount, starText, pointsText, netText, errorText, hhmm, chunk, type Slot } from './ui'
+import { metersOf, amount, starText, pointsText, netText, errorText, hhmm, chunk, CARRIER_NAME, type Slot } from './ui'
 import { STYLES, MULTI, NEEDS_HIST, stylesFor, styleById, paramOf, renderStyle, type StyleDef } from './styles/index'
 import { loadSlots, sampleSlots, cachedSlots } from './slots'
 import { installUpdate } from './update'
 
 declare const Safari: { openURL(url: string): Promise<boolean> }
 
-const BRANCH = 'main'
+const BRANCH = 'testing'
 const REMOTE_META = `https://raw.githubusercontent.com/MaYIHEI/patch/${BRANCH}/scripting/cmcc/script.json`
 const PACKAGE_URL = `https://www.imarkr.com/api/github/download/MaYIHEI/patch/scripting/cmcc.zip?branch=${BRANCH}`
 const HOMEPAGE = 'https://github.com/MaYIHEI/patch/tree/main/scripting/cmcc'
@@ -429,7 +429,7 @@ function AppearancePage(props: Shared & { onChanged: () => void }) {
 // 账号页: 每个号一张卡, 导入和刷新
 // ─────────────────────────────────────────────────────────────
 function errorWords(e: unknown): string {
-  if (e instanceof CmccError && e.kind === 'auth') return '登录凭证已失效, 划掉中国移动 App 重开以重新抓取, 再导入'
+  if (e instanceof CmccError && e.kind === 'auth') return '登录凭证已失效, 划掉对应运营商 App 重开以重新抓取, 再导入'
   if (e instanceof CmccError && e.kind === 'risk') return '中国移动要求安全验证: 打开中国移动 App 按提示完成验证, 再刷新'
   return (e as Error).message
 }
@@ -438,7 +438,7 @@ function AccountCard(props: { slot: Slot }) {
   const { slot } = props
   const a = slot.account
   if (!a) {
-    const msg = errorText(slot.error)
+    const msg = errorText(slot.error, slot.carrier)
     return (
         <VStack alignment="leading" spacing={4} padding={{ vertical: 4 }}>
           <Text font={16} fontWeight="semibold" foregroundStyle="label">{slot.name}</Text>
@@ -452,7 +452,7 @@ function AccountCard(props: { slot: Slot }) {
         <HStack spacing={12}>
           <VStack alignment="leading" spacing={2}>
             <Text font={16} fontWeight="semibold" foregroundStyle="label">{slot.name}</Text>
-            <Text font={12} foregroundStyle="secondaryLabel">{[slot.name.endsWith(a.phoneTail) ? '' : `尾号 ${a.phoneTail}`, a.user?.brand, a.user?.starLevel ? starText(a) : '', a.user?.netYears !== undefined ? `网龄 ${netText(a)}` : ''].filter(Boolean).join(' · ')}</Text>
+            <Text font={12} foregroundStyle="secondaryLabel">{[CARRIER_NAME[slot.carrier], slot.name.endsWith(a.phoneTail) ? '' : `尾号 ${a.phoneTail}`, a.user?.brand, a.user?.starLevel ? starText(a) : '', a.user?.netYears !== undefined ? `网龄 ${netText(a)}` : ''].filter(Boolean).join(' · ')}</Text>
           </VStack>
           <Spacer />
           <VStack alignment="trailing" spacing={1}>
@@ -527,7 +527,7 @@ function AccountsTab(props: Shared & { close: any }) {
       ) : null}
       <Section
         header={<Text>导入</Text>}
-        footer={<Text>{note || '1) Loon 装好 paperclip 中国移动插件和 BoxJS\n2) 划掉中国移动 App 再重开, 收到「获取成功」通知; 多个号用 App 的「切换账号」各抓一次\n3) 保持 Loon 开启, 点「从 BoxJS 导入」, 插件里存的号一次全部导入'}</Text>}
+        footer={<Text>{note || '1) Loon 装好 paperclip 中国移动 / 中国联通插件和 BoxJS\n2) 划掉中国移动或中国联通 App 再重开, 收到「获取成功」通知; 多个号用 App 的「切换账号」各抓一次\n3) 保持 Loon 开启, 点「从 BoxJS 导入」, 插件里存的号一次全部导入, 自动认出是移动还是联通'}</Text>}
       >
         <Button title="从 BoxJS 导入" systemImage="square.and.arrow.down" disabled={busy} action={doImport} />
       </Section>
@@ -571,16 +571,18 @@ function AccountDetail(props: { slot: Slot; reload: (force?: boolean) => Promise
           {a.user?.channel ? <InfoRow icon="mappin.and.ellipse" title="归属" value={a.user.channel} /> : null}
         </Group>
       ) : (
-        <Group title="状态" note={errorText(slot.error).hint}>
-          <InfoRow icon="exclamationmark.triangle" color="systemOrange" title={errorText(slot.error).title} />
+        <Group title="状态" note={errorText(slot.error, slot.carrier).hint}>
+          <InfoRow icon="exclamationmark.triangle" color="systemOrange" title={errorText(slot.error, slot.carrier).title} />
         </Group>
       )}
       <Group title="备注" note="小组件参数里写了备注时, 以参数为准。">
         <ActionRow icon="pencil" title="备注" value={getNames()[slot.tel] || '未设置'} action={rename} />
       </Group>
-      <Group title="诊断" note={raw || '查看话费接口的原始返回 (只有金额字段), 余额显示不对时截图给开发者。'}>
-        <ActionRow icon="ladybug" title="话费原始数据" action={diag} />
-      </Group>
+      {slot.carrier === 'cmcc' ? (
+        <Group title="诊断" note={raw || '查看话费接口的原始返回 (只有金额字段), 余额显示不对时截图给开发者。'}>
+          <ActionRow icon="ladybug" title="话费原始数据" action={diag} />
+        </Group>
+      ) : null}
     </Page>
   )
 }

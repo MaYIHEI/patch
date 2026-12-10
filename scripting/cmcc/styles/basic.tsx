@@ -5,7 +5,7 @@ import { VStack, HStack, ZStack, Text, Spacer, Gauge, AccessoryWidgetBackground,
 
 import { formatFlow, type Account } from '../api'
 import {
-  Root, Header, SyncTap, Logo, Num, Label, Balance, Cell, Stat, Bar, MeterStack, ErrorBox, LockPreview, lockFg, primary, metersOf, amount, totalText,
+  Root, Header, SyncTap, Brand, CARRIER_NAME, carrierOf, Num, Label, Balance, Cell, Stat, Bar, MeterStack, ErrorBox, LockPreview, lockFg, primary, metersOf, amount, totalText,
   starText, pointsText, netText, balanceColor, balanceLabel, RED, type Ctx, type Meter,
 } from '../ui'
 
@@ -103,7 +103,7 @@ export function AdaptiveStyle(props: { ctx: Ctx }) {
       <Root ctx={ctx} spacing={0}>
         <HStack spacing={14} frame={{ maxHeight: 'infinity' }}>
           <VStack alignment="leading" spacing={0} frame={{ width: 118, maxHeight: 'infinity', alignment: 'topLeading' }}>
-            <Header ctx={ctx} title="中国移动" right={null} />
+            <Header ctx={ctx} right={null} />
             <Spacer />
             <Balance ctx={ctx} a={a} size={32} />
             <Spacer />
@@ -121,7 +121,7 @@ export function AdaptiveStyle(props: { ctx: Ctx }) {
   const stats: [string, string][] = [['星级', starText(a)], ['积分', pointsText(a)], ['星级分', u?.starScore !== undefined ? String(u.starScore) : '-'], ['网龄', netText(a)]]
   return (
     <Root ctx={ctx} spacing={14}>
-      <Header ctx={ctx} title="中国移动" sub={[u?.channel?.replace('移动', ''), u?.brand].filter(Boolean).join(' · ')} />
+      <Header ctx={ctx} sub={[u?.channel?.replace('移动', ''), u?.brand].filter(Boolean).join(' · ')} />
       <HStack alignment="bottom">
         <Balance ctx={ctx} a={a} size={44} />
         <Spacer />
@@ -216,8 +216,7 @@ function BankCard(props: { ctx: Ctx; a: Account; tall?: boolean }) {
       background={<RoundedRectangle cornerRadius={16} style="continuous" fill={ctx.th.card} />}
     >
       <HStack spacing={6}>
-        <Logo size={20} />
-        <Text font={12} fontWeight="semibold" foregroundStyle={ctx.th.t1} lineLimit={1}>中国移动</Text>
+        <Brand ctx={ctx} size={20} slots={[primary(ctx) ?? ctx.slots[0]]} />
         <Spacer />
         <Text font={11} foregroundStyle={ctx.th.t2} lineLimit={1}>{[a.user?.brand, a.user?.starLevel ? starText(a) : ''].filter(Boolean).join(' · ')}</Text>
       </HStack>
@@ -277,7 +276,7 @@ export function LockRect(props: { ctx: Ctx }) {
   return (
     <LockPreview ctx={ctx} radius={14}>
       <VStack alignment="leading" spacing={1} frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'leading' }} padding={ctx.inApp ? { horizontal: 10 } : 0}>
-        <Text font={11} lineLimit={1} foregroundStyle={dim}>{a ? (a.balance < 0 ? '移动 已欠费' : '移动 话费') : '中国移动'}</Text>
+        <Text font={11} lineLimit={1} foregroundStyle={dim}>{a ? `${CARRIER_NAME[carrierOf(ctx)].slice(2)} ${a.balance < 0 ? '已欠费' : '话费'}` : CARRIER_NAME[carrierOf(ctx)]}</Text>
         <Text font={20} fontWeight="semibold" fontDesign="rounded" monospacedDigit lineLimit={1} minScaleFactor={0.6} foregroundStyle={fg}>{a ? `¥${a.balance.toFixed(2)}` : '-'}</Text>
         {g && g.totalMB > 0 ? <Gauge value={g.remainMB / g.totalMB} min={0} max={1} label={<Text>{`通用剩 ${formatFlow(g.remainMB)}`}</Text>} gaugeStyle="accessoryLinearCapacity" /> : null}
       </VStack>
@@ -288,6 +287,6 @@ export function LockRect(props: { ctx: Ctx }) {
 export function LockInline(props: { ctx: Ctx }) {
   const { ctx } = props
   const a = primary(ctx)?.account
-  const text = a ? [`¥${a.balance.toFixed(2)}`, a.general ? formatFlow(a.general.remainMB) : ''].filter(Boolean).join(' · ') : '中国移动'
+  const text = a ? [`¥${a.balance.toFixed(2)}`, a.general ? formatFlow(a.general.remainMB) : ''].filter(Boolean).join(' · ') : CARRIER_NAME[carrierOf(ctx)]
   return <Text lineLimit={1} foregroundStyle={ctx.inApp ? '#FFFFFF' : undefined} padding={ctx.inApp ? 8 : 0} background={ctx.inApp ? <RoundedRectangle cornerRadius={8} fill="#3A3A3C" /> : undefined}>{text}</Text>
 }
