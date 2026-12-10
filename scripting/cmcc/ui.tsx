@@ -161,11 +161,13 @@ export const starText = (a: Account) => levelTag(a) || '-'
 /** 格子里的等级: 联通标签写「会员」, 值去掉「会员」二字 */
 export const levelCell = (a: Account): [string, string] =>
   a.user?.member ? ['会员', a.user.member.replace(/会员$/, '').replace(/^联通/, '')] : ['星级', starText(a)]
-/** 星级分和网龄; 联通两项都没有, 换成归属地 */
+/** 星级分和网龄; 联通没有星级分, 换成归属地 */
 export function infoStats(a: Account): [string, string][] {
   const u = a.user
-  if (u?.starScore === undefined && u?.netYears === undefined && u?.channel) return [['归属', u.channel.replace(/(移动|联通)$/, '')]]
-  return [['星级分', u?.starScore !== undefined ? String(u.starScore) : '-'], ['网龄', netText(a)]]
+  const first: [string, string] = u?.starScore === undefined && u?.channel
+    ? ['归属', u.channel.replace(/(移动|联通)$/, '')]
+    : ['星级分', u?.starScore !== undefined ? String(u.starScore) : '-']
+  return [first, ['网龄', netText(a)]]
 }
 export const pointsText = (a: Account) => (a.points !== undefined ? String(a.points) : '-')
 export const netText = (a: Account) => (a.user?.netYears !== undefined ? `${a.user.netYears.toFixed(1)}年` : '-')

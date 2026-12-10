@@ -21,6 +21,8 @@ const P_DETAIL = '/servicequerybusiness/operationservice/queryOcsPackageFlowLeft
 const MXX = 'https://mxx.client.10010.com'
 const P_BALANCE = '/servicequerybusiness/balancenew/accountBalancenew.htm'
 const P_PACKAGE = '/servicequerybusiness/queryPackage/myPackage'
+// 个人信息: numberInfo.opendate 入网日期, 如 "2024年12月08日"
+const P_INFO = '/servicequerybusiness/query/myInformationForMine'
 // 「我的」页头部: 会员等级 levelTitle
 const P_MEMBER = '/clientMyPage/v1/api/getMyUnicomDate'
 // 联通省份代码 (Cookie city=013|130 的前段) → 省名
@@ -56,15 +58,16 @@ async function queryAll(tel: string, cookie: string): Promise<Account> {
     return null
   })
   const form = 'language=chinese&channel=client'
-  const [summary, detail, bal, pkg, mine] = await Promise.all([
+  const [summary, detail, bal, pkg, mine, info] = await Promise.all([
     call(ORIGIN + `${P_SUMMARY}?version=${VERSION}&desmobiel=${tel}&showType=0`, cookie),
     optional(call(ORIGIN + P_DETAIL, cookie, '')),
     optional(call(MXX + P_BALANCE, cookie, form)),
     optional(call(MXX + P_PACKAGE, cookie, form)),
     optional(call(ORIGIN + P_MEMBER, cookie, JSON.stringify({ version: VERSION }), 'application/json')),
+    optional(call(MXX + P_INFO, cookie, form)),
   ])
   if (summary.code !== 'Y') throw new CmccError('auth', `余额查询返回 ${summary.code}`)
-  return buildAccount(tel, summary, detail, bal, pkg, mine, cookie)
+  return buildAccount(tel, summary, detail, bal, pkg, mine, info, cookie)
 }
 
 /** body 为 undefined 时 GET, 否则 POST 表单 */
@@ -142,7 +145,7 @@ function num(v: unknown): number | undefined {
   return Number.isNaN(n) ? undefined : n
 }
 
-function buildAccount(tel: string, summary: any, detail: any, bal: any, pkg: any, mine: any, cookie: string): Account {
+function buildAccount(tel: string, summary: any, detail: any, bal: any, pkg: any, mine: any, info: any, cookie: string): Account {
   const items: any[] = summary?.data?.dataList ?? []
   const item = (type: string) => items.find(x => x.type === type)
   const balance = num(item('fee')?.number)
@@ -162,6 +165,8 @@ function buildAccount(tel: string, summary: any, detail: any, bal: any, pkg: any
   const member = String(mine?.data?.levelTitle ?? '') || undefined
   const code = cookie.match(/(?:^|;\s*)city=(\d{2,3})\|/)?.[1]?.padStart(3, '0')
   const channel = code && PROVINCE[code] ? `${PROVINCE[code]}联通` : undefined
+  const open = String(info?.data?.numberInfo?.opendate ?? '').match(/(\d{4})年(\d{1,2})月(\d{1,2})日/)
+  const netYears = open ? Math.floor((Date.now() - new Date(+open[1], +open[2] - 1, +open[3]).getTime()) / 3.15576e9) / 10 : undefined
   const name = String(pkg?.data?.productName ?? '').replace(/套餐$/, '')
   return {
     balance,
@@ -170,7 +175,7 @@ function buildAccount(tel: string, summary: any, detail: any, bal: any, pkg: any
     targeted: part('2'),
     voice: vRemain !== undefined && vUsed !== undefined ? { total: vRemain + vUsed, used: vUsed, remain: vRemain } : undefined,
     points: num(item('point')?.number),
-    user: name || member || channel ? { brand: name || undefined, member, channel } : undefined,
+    user: name || member || channel || netYears !== undefined ? { brand: name || undefined, member, channel, netYears } : undefined,
     ledger: parseFees(bal?.realTimeFeeSpecialFlagThree),
     phoneTail: tel.slice(-4),
     stale: false,
