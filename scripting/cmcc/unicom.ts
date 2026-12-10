@@ -70,6 +70,7 @@ async function call(path: string, cookie: string, method = 'GET'): Promise<any> 
 
 /** token_online 换新 Cookie; 新 token 和 Cookie 存回 Keychain */
 async function relogin(tel: string, cred: Cred): Promise<string> {
+  if (!cred.appId || !cred.token) throw new CmccError('auth', '没有自动续期凭证')
   let res: Response
   try {
     res = await fetch(ORIGIN + P_ONLINE, {
@@ -158,8 +159,9 @@ export function saveUnicom(items: unknown[]): string[] {
   for (const it of items) {
     const c = (typeof it === 'string' ? JSON.parse(it) : it) as Cred
     const tel = c?.cookie?.match(/(?:^|;\s*)c_mobile=(1\d{10})/)?.[1]
-    if (!c?.appId || !c?.token || !tel) throw new CmccError('schema', 'BoxJS 里的联通凭证格式不对')
-    Keychain.set(KEYCHAIN_LOGIN + tel, JSON.stringify({ appId: c.appId, token: c.token, cookie: c.cookie }))
+    if (!tel) throw new CmccError('schema', 'BoxJS 里的联通凭证格式不对')
+    // 只抓到余额查询的 Cookie 时没有 appId / token: 能查, 过期后不能自动续期
+    Keychain.set(KEYCHAIN_LOGIN + tel, JSON.stringify({ appId: c.appId ?? '', token: c.token ?? '', cookie: c.cookie }))
     tels.push(tel)
   }
   return tels
