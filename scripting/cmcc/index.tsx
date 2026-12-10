@@ -38,7 +38,7 @@ import type { Color } from 'scripting'
 import { importFromBoxJS, removeAccount, clearCache, listAccounts, setAccountOrder, feeRaw, CmccError } from './api'
 import { Page, Card, Stage, Grid, Block, Panel, NavTile, Group, ActionRow, InfoRow, PickerRow, Chip, SmallButton } from './kit'
 import { getData, setData, getLook, setLook, getDefaults, setDefault, getNames, setName, RECOMMENDED_BG, type Look, type Family, type DataPrefs } from './settings'
-import { metersOf, amount, starText, pointsText, netText, errorText, hhmm, chunk, CARRIER_NAME, type Slot } from './ui'
+import { metersOf, amount, starText, levelTag, pointsText, netText, errorText, hhmm, chunk, CARRIER_NAME, type Slot } from './ui'
 import { STYLES, MULTI, NEEDS_HIST, stylesFor, styleById, paramOf, renderStyle, type StyleDef } from './styles/index'
 import { loadSlots, sampleSlots, cachedSlots } from './slots'
 import { installUpdate } from './update'
@@ -452,7 +452,7 @@ function AccountCard(props: { slot: Slot }) {
         <HStack spacing={12}>
           <VStack alignment="leading" spacing={2}>
             <Text font={16} fontWeight="semibold" foregroundStyle="label">{slot.name}</Text>
-            <Text font={12} foregroundStyle="secondaryLabel">{[CARRIER_NAME[slot.carrier], slot.name.endsWith(a.phoneTail) ? '' : `尾号 ${a.phoneTail}`, a.user?.brand, a.user?.starLevel ? starText(a) : '', a.user?.netYears !== undefined ? `网龄 ${netText(a)}` : ''].filter(Boolean).join(' · ')}</Text>
+            <Text font={12} foregroundStyle="secondaryLabel">{[CARRIER_NAME[slot.carrier], slot.name.endsWith(a.phoneTail) ? '' : `尾号 ${a.phoneTail}`, a.user?.brand, levelTag(a), a.user?.netYears !== undefined ? `网龄 ${netText(a)}` : ''].filter(Boolean).join(' · ')}</Text>
           </VStack>
           <Spacer />
           <VStack alignment="trailing" spacing={1}>
@@ -567,6 +567,7 @@ function AccountDetail(props: { slot: Slot; reload: (force?: boolean) => Promise
           {metersOf(a).map(m => <InfoRow icon={m.key === 'voice' ? 'phone' : m.key === 'tgt' ? 'square.stack.3d.up' : 'antenna.radiowaves.left.and.right'} title={m.key === 'voice' ? '语音' : `${m.label}流量`} value={`剩 ${amount(m.key, m.remain)} / ${amount(m.key, m.total)}`} />)}
           <InfoRow icon="star" title="积分" value={pointsText(a)} />
           {a.user?.starLevel ? <InfoRow icon="rosette" title="星级" value={`${starText(a)} · ${a.user.starScore ?? '-'}分`} /> : null}
+          {a.user?.member ? <InfoRow icon="rosette" title="会员" value={a.user.member} /> : null}
           {a.user?.netYears !== undefined ? <InfoRow icon="calendar" title="网龄" value={`${netText(a)}`} /> : null}
           {a.user?.channel ? <InfoRow icon="mappin.and.ellipse" title="归属" value={a.user.channel} /> : null}
         </Group>

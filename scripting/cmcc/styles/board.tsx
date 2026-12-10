@@ -6,7 +6,7 @@ import { VStack, HStack, Text, Spacer } from 'scripting'
 import type { DynamicShapeStyle } from 'scripting'
 
 import {
-  Root, Header, Brand, SyncTap, Section, Tabs, Num, Label, Cell, Bar, ErrorBox, errorText, pageIndex, metersOf, amount, totalText, month, forecast, md, starText, pointsText, netText,
+  Root, Header, Brand, SyncTap, Section, Tabs, Num, Label, Cell, Bar, ErrorBox, errorText, pageIndex, metersOf, amount, totalText, month, forecast, md, levelTag, levelCell, infoStats, pointsText,
   balanceColor, balanceLabel, RED, type Ctx, type Meter, type Slot,
 } from '../ui'
 import type { Account } from '../api'
@@ -87,7 +87,7 @@ function Chart(props: { ctx: Ctx; slot: Slot; m?: Meter; height: number }) {
 /** 账户信息压成一行 */
 function AccountStrip(props: { ctx: Ctx; a: Account }) {
   const { ctx, a } = props
-  const items = [['积分', pointsText(a)], ['星级', starText(a)], ['星级分', a.user?.starScore !== undefined ? String(a.user.starScore) : '-'], ['网龄', netText(a)]]
+  const items = [['积分', pointsText(a)], levelCell(a), ...infoStats(a)]
   return (
     <HStack spacing={0}>
       {items.map(([l, v], i) => [
@@ -117,7 +117,7 @@ function LastLedger(props: { ctx: Ctx; a: Account }) {
 /** 标题行: 多个号是号码标签, 一个号是名字和品牌 */
 function Top(props: { ctx: Ctx; a: Account; index: number }) {
   const { ctx, a } = props
-  const sub = [a.user?.brand, a.user?.starLevel ? starText(a) : ''].filter(Boolean).join(' · ')
+  const sub = [a.user?.brand, levelTag(a)].filter(Boolean).join(' · ')
   return (
     <HStack spacing={6}>
       <Brand ctx={ctx} size={16} slots={[ctx.slots[props.index] ?? ctx.slots[0]]} />

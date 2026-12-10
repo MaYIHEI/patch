@@ -21,6 +21,15 @@ const P_DETAIL = '/servicequerybusiness/operationservice/queryOcsPackageFlowLeft
 const MXX = 'https://mxx.client.10010.com'
 const P_BALANCE = '/servicequerybusiness/balancenew/accountBalancenew.htm'
 const P_PACKAGE = '/servicequerybusiness/queryPackage/myPackage'
+// 「我的」页头部: 会员等级 levelTitle
+const P_MEMBER = '/clientMyPage/v1/api/getMyUnicomDate'
+// 联通省份代码 (Cookie city=013|130 的前段) → 省名
+const PROVINCE: Record<string, string> = {
+  '011': '北京', '013': '天津', '018': '河北', '019': '山西', '010': '内蒙古', '091': '辽宁', '090': '吉林', '097': '黑龙江',
+  '031': '上海', '034': '江苏', '036': '浙江', '030': '安徽', '038': '福建', '075': '江西', '017': '山东', '076': '河南',
+  '071': '湖北', '074': '湖南', '051': '广东', '059': '广西', '050': '海南', '083': '重庆', '081': '四川', '085': '贵州',
+  '086': '云南', '079': '西藏', '084': '陕西', '087': '甘肃', '070': '青海', '088': '宁夏', '089': '新疆',
+}
 const VERSION = 'iphone_c@13.0200'
 const UA = `ChinaUnicom4.x/13.2 (com.chinaunicom.mobilebusiness; iOS 18.0) Alamofire/4.7.3 unicom{version:${VERSION}}`
 
@@ -47,20 +56,21 @@ async function queryAll(tel: string, cookie: string): Promise<Account> {
     return null
   })
   const form = 'language=chinese&channel=client'
-  const [summary, detail, bal, pkg] = await Promise.all([
+  const [summary, detail, bal, pkg, mine] = await Promise.all([
     call(ORIGIN + `${P_SUMMARY}?version=${VERSION}&desmobiel=${tel}&showType=0`, cookie),
     optional(call(ORIGIN + P_DETAIL, cookie, '')),
     optional(call(MXX + P_BALANCE, cookie, form)),
     optional(call(MXX + P_PACKAGE, cookie, form)),
+    optional(call(ORIGIN + P_MEMBER, cookie, JSON.stringify({ version: VERSION }), 'application/json')),
   ])
   if (summary.code !== 'Y') throw new CmccError('auth', `余额查询返回 ${summary.code}`)
-  return buildAccount(tel, summary, detail, bal, pkg)
+  return buildAccount(tel, summary, detail, bal, pkg, mine, cookie)
 }
 
 /** body 为 undefined 时 GET, 否则 POST 表单 */
-async function call(url: string, cookie: string, body?: string): Promise<any> {
+async function call(url: string, cookie: string, body?: string, type = 'application/x-www-form-urlencoded'): Promise<any> {
   const headers: Record<string, string> = { 'User-Agent': UA, Accept: 'application/json', Cookie: cookie }
-  if (body !== undefined) headers['Content-Type'] = 'application/x-www-form-urlencoded'
+  if (body !== undefined) headers['Content-Type'] = type
   let res: Response
   try {
     res = await fetch(url, body === undefined ? { headers } : { method: 'POST', headers, body })
@@ -132,7 +142,7 @@ function num(v: unknown): number | undefined {
   return Number.isNaN(n) ? undefined : n
 }
 
-function buildAccount(tel: string, summary: any, detail: any, bal: any, pkg: any): Account {
+function buildAccount(tel: string, summary: any, detail: any, bal: any, pkg: any, mine: any, cookie: string): Account {
   const items: any[] = summary?.data?.dataList ?? []
   const item = (type: string) => items.find(x => x.type === type)
   const balance = num(item('fee')?.number)
@@ -149,7 +159,9 @@ function buildAccount(tel: string, summary: any, detail: any, bal: any, pkg: any
   const v = (detail?.resources ?? []).find((x: any) => String(x.type).toLowerCase() === 'voice')
   const vRemain = num(v?.remainResource), vUsed = num(v?.userResource)
 
-  const level = num(summary?.data?.levelNum)
+  const member = String(mine?.data?.levelTitle ?? '') || undefined
+  const code = cookie.match(/(?:^|;\s*)city=(\d{2,3})\|/)?.[1]?.padStart(3, '0')
+  const channel = code && PROVINCE[code] ? `${PROVINCE[code]}联通` : undefined
   const name = String(pkg?.data?.productName ?? '').replace(/套餐$/, '')
   return {
     balance,
@@ -158,7 +170,7 @@ function buildAccount(tel: string, summary: any, detail: any, bal: any, pkg: any
     targeted: part('2'),
     voice: vRemain !== undefined && vUsed !== undefined ? { total: vRemain + vUsed, used: vUsed, remain: vRemain } : undefined,
     points: num(item('point')?.number),
-    user: name || level ? { brand: name || undefined, starLevel: level || undefined } : undefined,
+    user: name || member || channel ? { brand: name || undefined, member, channel } : undefined,
     ledger: parseFees(bal?.realTimeFeeSpecialFlagThree),
     phoneTail: tel.slice(-4),
     stale: false,

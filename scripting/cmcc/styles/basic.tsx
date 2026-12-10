@@ -6,7 +6,7 @@ import { VStack, HStack, ZStack, Text, Spacer, Gauge, AccessoryWidgetBackground,
 import { formatFlow, type Account } from '../api'
 import {
   Root, Header, SyncTap, Brand, CARRIER_NAME, carrierOf, Num, Label, Balance, Cell, Stat, Bar, MeterStack, ErrorBox, LockPreview, lockFg, primary, metersOf, amount, totalText,
-  starText, pointsText, netText, balanceColor, balanceLabel, RED, type Ctx, type Meter,
+  levelTag, levelCell, infoStats, pointsText, balanceColor, balanceLabel, RED, type Ctx, type Meter,
 } from '../ui'
 
 /** 没有数据时整张显示错误 */
@@ -85,7 +85,7 @@ export function AdaptiveStyle(props: { ctx: Ctx }) {
         <MeterCard ctx={ctx} m={ms[0]} detail />,
         <HStack spacing={6} frame={{ maxHeight: 'infinity' }}>
           <Stat ctx={ctx} label="积分" value={pointsText(a)} size={17} fill />
-          <Stat ctx={ctx} label={a.user?.brand ?? '星级'} value={starText(a)} size={17} fill />
+          <Stat ctx={ctx} label={a.user?.brand ?? levelCell(a)[0]} value={levelCell(a)[1]} size={17} fill />
         </HStack>,
       ]
     } else if (ms.length === 2) {
@@ -93,7 +93,7 @@ export function AdaptiveStyle(props: { ctx: Ctx }) {
         ...ms.map(m => <MeterCard ctx={ctx} m={m} />),
         <HStack spacing={6}>
           <Chip ctx={ctx} label="积分" value={pointsText(a)} />
-          <Chip ctx={ctx} label={a.user?.brand ?? '星级'} value={a.user?.brand ? '' : starText(a)} />
+          <Chip ctx={ctx} label={a.user?.brand ?? levelCell(a)[0]} value={a.user?.brand ? '' : levelCell(a)[1]} />
         </HStack>,
       ]
     } else {
@@ -118,10 +118,10 @@ export function AdaptiveStyle(props: { ctx: Ctx }) {
     )
   }
   const u = a.user
-  const stats: [string, string][] = [['星级', starText(a)], ['积分', pointsText(a)], ['星级分', u?.starScore !== undefined ? String(u.starScore) : '-'], ['网龄', netText(a)]]
+  const stats: [string, string][] = [levelCell(a), ['积分', pointsText(a)], ...infoStats(a)]
   return (
     <Root ctx={ctx} spacing={14}>
-      <Header ctx={ctx} sub={[u?.channel?.replace('移动', ''), u?.brand].filter(Boolean).join(' · ')} />
+      <Header ctx={ctx} sub={[u?.channel?.replace(/(移动|联通)$/, ''), u?.brand].filter(Boolean).join(' · ')} />
       <HStack alignment="bottom">
         <Balance ctx={ctx} a={a} size={44} />
         <Spacer />
@@ -218,7 +218,7 @@ function BankCard(props: { ctx: Ctx; a: Account; tall?: boolean }) {
       <HStack spacing={6}>
         <Brand ctx={ctx} size={20} slots={[primary(ctx) ?? ctx.slots[0]]} />
         <Spacer />
-        <Text font={11} foregroundStyle={ctx.th.t2} lineLimit={1}>{[a.user?.brand, a.user?.starLevel ? starText(a) : ''].filter(Boolean).join(' · ')}</Text>
+        <Text font={11} foregroundStyle={ctx.th.t2} lineLimit={1}>{[a.user?.brand, levelTag(a)].filter(Boolean).join(' · ')}</Text>
       </HStack>
       <RoundedRectangle cornerRadius={4} fill={CHIP as any} frame={{ width: 26, height: 18 }} padding={{ top: 8 }} />
       <Spacer minLength={6} />

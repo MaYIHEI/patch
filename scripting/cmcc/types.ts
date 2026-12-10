@@ -25,6 +25,8 @@ export type UserInfo = {
   channel?: string
   /** 网龄, 单位年, 如 5.3 */
   netYears?: number
+  /** 联通会员等级, 如 "铂金会员"; 联通没有星级 */
+  member?: string
 }
 
 export type LedgerItem = { name: string; amount: number; time: number }

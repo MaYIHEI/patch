@@ -155,7 +155,18 @@ export const levelColor = (percent: number): Pair => (percent < 20 ? RED : perce
 
 export const balanceColor = (ctx: Ctx, a: Account): Paint => (a.balance < 10 ? RED : ctx.th.t1)
 export const balanceLabel = (a: Account) => (a.balance < 0 ? '已欠费 · 元' : '话费余额 · 元')
-export const starText = (a: Account) => (a.user?.starLevel ? `${a.user.starLevel}星` : '-')
+/** 移动「3星」, 联通「铂金会员」; 都没有时为空 */
+export const levelTag = (a: Account) => a.user?.member ?? (a.user?.starLevel ? `${a.user.starLevel}星` : '')
+export const starText = (a: Account) => levelTag(a) || '-'
+/** 格子里的等级: 联通标签写「会员」, 值去掉「会员」二字 */
+export const levelCell = (a: Account): [string, string] =>
+  a.user?.member ? ['会员', a.user.member.replace(/会员$/, '').replace(/^联通/, '')] : ['星级', starText(a)]
+/** 星级分和网龄; 联通两项都没有, 换成归属地 */
+export function infoStats(a: Account): [string, string][] {
+  const u = a.user
+  if (u?.starScore === undefined && u?.netYears === undefined && u?.channel) return [['归属', u.channel.replace(/(移动|联通)$/, '')]]
+  return [['星级分', u?.starScore !== undefined ? String(u.starScore) : '-'], ['网龄', netText(a)]]
+}
 export const pointsText = (a: Account) => (a.points !== undefined ? String(a.points) : '-')
 export const netText = (a: Account) => (a.user?.netYears !== undefined ? `${a.user.netYears.toFixed(1)}年` : '-')
 

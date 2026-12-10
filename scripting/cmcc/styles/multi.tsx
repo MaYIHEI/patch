@@ -5,7 +5,7 @@ import { VStack, HStack, Text, Spacer, Image, Button, Rectangle } from 'scriptin
 import type { DynamicShapeStyle } from 'scripting'
 
 import {
-  Root, Header, Brand, SyncTap, Tabs, pageIndex, Num, Label, Cell, Stat, Bar, MeterLine, MeterStack, ErrorBox, errorText, metersOf, amount, totalText, balanceColor, balanceLabel, pointsText, RED, ORANGE, type Ctx, type Slot,
+  Root, Header, Brand, SyncTap, Tabs, pageIndex, Num, Label, Cell, Stat, Bar, MeterLine, MeterStack, ErrorBox, errorText, metersOf, amount, totalText, balanceColor, balanceLabel, pointsText, infoStats, RED, ORANGE, type Ctx, type Slot,
 } from '../ui'
 import { PageIntent } from '../app_intents'
 import { NoData } from './basic'
@@ -155,8 +155,8 @@ export function PagerStyle(props: { ctx: Ctx }) {
       {big ? (
         <HStack spacing={6}>
           <Stat ctx={ctx} label="积分" value={pointsText(a)} size={13} />
-          <Stat ctx={ctx} label="品牌" value={a.user?.brand ?? '-'} size={13} />
-          <Stat ctx={ctx} label="网龄" value={a.user?.netYears !== undefined ? `${a.user.netYears.toFixed(1)}年` : '-'} size={13} />
+          <Stat ctx={ctx} label={s.carrier === 'unicom' ? '套餐' : '品牌'} value={a.user?.brand ?? '-'} size={13} />
+          <Stat ctx={ctx} label={infoStats(a).at(-1)![0]} value={infoStats(a).at(-1)![1]} size={13} />
         </HStack>
       ) : null}
     </Root>
