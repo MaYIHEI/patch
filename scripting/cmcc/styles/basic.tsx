@@ -28,7 +28,7 @@ function MeterCard(props: { ctx: Ctx; m: Meter; detail?: boolean; big?: boolean;
         <Text font={11} foregroundStyle={ctx.th.t3}>{`/${totalText(m.key, m.total)}`}</Text>
       </HStack>
       <Bar ctx={ctx} percent={m.percent} height={props.big ? 8 : props.roomy ? 7 : 5} />
-      {props.detail ? <Text font={11} foregroundStyle={ctx.th.t3}>{`已用 ${amount(m.key, m.used)} · 剩 ${Math.round(m.percent)}%`}</Text> : null}
+      {props.detail ? <Text font={11} foregroundStyle={ctx.th.t3} lineLimit={1} minScaleFactor={0.8}>{`已用 ${amount(m.key, m.used)} · 剩 ${Math.round(m.percent)}%`}</Text> : null}
     </Cell>
   )
 }

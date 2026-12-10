@@ -50,7 +50,7 @@ function MeterRow(props: { ctx: Ctx; m: Meter; slot: Slot; detail?: string; noTo
         {props.planBelow ? <Text font={10} foregroundStyle={plan.bad ? dyn(RED) : th.t3} lineLimit={1}>{plan.text}</Text> : null}
         {props.detail ? <Text font={10} foregroundStyle={th.t3} lineLimit={1} minScaleFactor={0.85}>{props.detail}</Text> : null}
       </VStack>
-      <Text font={props.big ? 14 : 12} fontWeight="semibold" fontDesign="rounded" monospacedDigit foregroundStyle={th.t1} frame={{ width: 36, alignment: 'trailing' }}>{`${Math.round(m.percent)}%`}</Text>
+      <Text font={props.big ? 14 : 12} fontWeight="semibold" fontDesign="rounded" monospacedDigit foregroundStyle={th.t1} lineLimit={1} minScaleFactor={0.6} frame={{ width: 36, alignment: 'trailing' }}>{`${Math.round(m.percent)}%`}</Text>
     </HStack>
   )
 }

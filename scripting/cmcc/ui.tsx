@@ -468,7 +468,7 @@ export function MeterLine(props: { ctx: Ctx; m: Meter; font?: number; bar?: numb
         {props.total ? <Text font={10} foregroundStyle={ctx.th.t3} lineLimit={1}>{`/${totalText(m.key, m.total)}`}</Text> : null}
       </HStack>
       <Bar ctx={ctx} percent={m.percent} height={props.bar ?? 5} tick={props.tick} />
-      {props.note ? <Text font={10} foregroundStyle={ctx.th.t3} lineLimit={1}>{props.note}</Text> : null}
+      {props.note ? <Text font={10} foregroundStyle={ctx.th.t3} lineLimit={1} minScaleFactor={0.8}>{props.note}</Text> : null}
     </VStack>
   )
 }

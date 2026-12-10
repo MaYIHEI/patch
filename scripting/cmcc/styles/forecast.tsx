@@ -199,7 +199,7 @@ export function CountdownStyle(props: { ctx: Ctx }) {
       <HStack spacing={16} frame={{ maxHeight: 'infinity' }}>
         <DayRing ctx={ctx} size={88} line={8} days={days} elapsed={mo.elapsed} />
         <VStack alignment="leading" spacing={7} frame={{ maxWidth: 'infinity' }}>
-          <Text font={12} fontWeight="semibold" foregroundStyle={ctx.th.t1}>{`${md(mo.reset)}重置 · 已过 ${Math.round(mo.elapsed * 100)}%`}</Text>
+          <Text font={12} fontWeight="semibold" foregroundStyle={ctx.th.t1} lineLimit={1} minScaleFactor={0.8}>{`${md(mo.reset)}重置 · 已过 ${Math.round(mo.elapsed * 100)}%`}</Text>
           {rows.map(r => (
             <HStack>
               <Label ctx={ctx} text={`${r.m.label} ${amount(r.m.key, r.m.remain)}`} />
