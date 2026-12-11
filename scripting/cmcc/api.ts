@@ -49,6 +49,8 @@ const [UA, SG, L1, L2, L3, B1, B2, B3] = _s('9/2DpUlEAS3F4YfsETNIcoqwutOxaXYQMti
 export * from './types'
 import { CmccError, type Account, type Carrier, type FlowPart, type LedgerItem } from './types'
 import { isUnicom, loadUnicom, saveUnicom, removeUnicom, BOXJS_UNICOM } from './unicom'
+import { isTelecom, loadTelecom, addTelecom, removeTelecom } from './telecom'
+export { telecomRaw } from './telecom'
 
 // ────────────────────────────────────────────────────────────
 // 主入口
@@ -65,7 +67,7 @@ export async function loadAccount(selector?: string): Promise<Account> {
   if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return { ...cached, stale: false }
 
   try {
-    const account = isUnicom(tel) ? await loadUnicom(tel) : await loadCmcc(tel)
+    const account = isTelecom(tel) ? await loadTelecom(tel) : isUnicom(tel) ? await loadUnicom(tel) : await loadCmcc(tel)
     writeCache(tel, account)
     record(tel, account)
     return account
@@ -76,7 +78,7 @@ export async function loadAccount(selector?: string): Promise<Account> {
 }
 
 /** 按导入的凭证认运营商 */
-export const carrierOf = (tel: string): Carrier => (isUnicom(tel) ? 'unicom' : 'cmcc')
+export const carrierOf = (tel: string): Carrier => (isTelecom(tel) ? 'telecom' : isUnicom(tel) ? 'unicom' : 'cmcc')
 
 async function loadCmcc(tel: string): Promise<Account> {
   const login = Keychain.get(KEYCHAIN_LOGIN + tel)!
@@ -382,6 +384,14 @@ export async function importFromBoxJS(host: string): Promise<string[]> {
   return imported
 }
 
+/** 电信: 手机号 + 服务密码, 登录成功才加入账号列表 */
+export async function addTelecomAccount(tel: string, password: string): Promise<void> {
+  await addTelecom(tel, password)
+  const tels = listAccounts()
+  if (!tels.includes(tel)) Keychain.set(KEYCHAIN_ACCOUNTS, JSON.stringify([...tels, tel]))
+  AppStorage.remove(CACHE_KEY + tel)
+}
+
 function importCmcc(raw: string): string[] {
   const parsed = JSON.parse(raw)
   const logins: string[] = Array.isArray(parsed) ? parsed : [raw]
@@ -399,6 +409,7 @@ export async function removeAccount(tel: string): Promise<void> {
   Keychain.remove(KEYCHAIN_LOGIN + tel)
   Keychain.remove(KEYCHAIN_SESSION + tel)
   removeUnicom(tel)
+  removeTelecom(tel)
   AppStorage.remove(CACHE_KEY + tel)
   clearHistory(tel)
   setName(tel, '')

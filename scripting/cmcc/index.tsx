@@ -35,7 +35,7 @@ import {
 } from 'scripting'
 import type { Color } from 'scripting'
 
-import { importFromBoxJS, removeAccount, clearCache, listAccounts, setAccountOrder, feeRaw, CmccError } from './api'
+import { importFromBoxJS, addTelecomAccount, telecomRaw, removeAccount, clearCache, listAccounts, setAccountOrder, feeRaw, CmccError } from './api'
 import { Page, Card, Stage, Grid, Block, Panel, NavTile, Group, ActionRow, InfoRow, PickerRow, Chip, SmallButton } from './kit'
 import { getData, setData, getLook, setLook, getDefaults, setDefault, getNames, setName, RECOMMENDED_BG, type Look, type Family, type DataPrefs } from './settings'
 import { metersOf, amount, starText, levelTag, pointsText, netText, errorText, hhmm, chunk, CARRIER_NAME, type Slot } from './ui'
@@ -45,7 +45,7 @@ import { installUpdate } from './update'
 
 declare const Safari: { openURL(url: string): Promise<boolean> }
 
-const BRANCH = 'main'
+const BRANCH = 'testing'
 const REMOTE_META = `https://raw.githubusercontent.com/MaYIHEI/patch/${BRANCH}/scripting/cmcc/script.json`
 const PACKAGE_URL = `https://www.imarkr.com/api/github/download/MaYIHEI/patch/scripting/cmcc.zip?branch=${BRANCH}`
 const HOMEPAGE = 'https://github.com/MaYIHEI/patch/tree/main/scripting/cmcc'
@@ -429,7 +429,7 @@ function AppearancePage(props: Shared & { onChanged: () => void }) {
 // 账号页: 每个号一张卡, 导入和刷新
 // ─────────────────────────────────────────────────────────────
 function errorWords(e: unknown): string {
-  if (e instanceof CmccError && e.kind === 'auth') return '登录凭证已失效, 划掉对应运营商 App 重开以重新抓取, 再导入'
+  if (e instanceof CmccError && e.kind === 'auth' && !e.message.startsWith('电信')) return '登录凭证已失效, 划掉对应运营商 App 重开以重新抓取, 再导入'
   if (e instanceof CmccError && e.kind === 'risk') return '中国移动要求安全验证: 打开中国移动 App 按提示完成验证, 再刷新'
   return (e as Error).message
 }
@@ -490,6 +490,23 @@ function AccountsTab(props: Shared & { close: any }) {
     setBusy(false)
   }
 
+  async function doAddTelecom() {
+    const tel = (await Dialog.prompt({ title: '电信手机号', placeholder: '11 位手机号' }))?.trim()
+    if (!tel) return
+    const password = (await Dialog.prompt({ title: '服务密码', message: '电信营业厅服务密码, 只存在本机 Keychain。忘了可以在中国电信 App 里用短信重置', obscureText: true }))?.trim()
+    if (!password) return
+    setBusy(true)
+    setNote('登录中国电信...')
+    try {
+      await addTelecomAccount(tel, password)
+      setNote('已添加电信号')
+      await props.reload()
+    } catch (e) {
+      setNote(errorWords(e))
+    }
+    setBusy(false)
+  }
+
   function onMove(indices: number[], newOffset: number) {
     const moving = indices.map(i => props.slots[i])
     const next = props.slots.filter((_, i) => !indices.includes(i))
@@ -531,6 +548,12 @@ function AccountsTab(props: Shared & { close: any }) {
       >
         <Button title="从 BoxJS 导入" systemImage="square.and.arrow.down" disabled={busy} action={doImport} />
       </Section>
+      <Section
+        header={<Text>中国电信 (测试)</Text>}
+        footer={<Text>电信 App 不能抓包, 改用手机号 + 服务密码登录, 不需要 Loon。登录失效时组件自动用密码重新登录。</Text>}
+      >
+        <Button title="添加电信号" systemImage="plus.circle" disabled={busy} action={doAddTelecom} />
+      </Section>
     </List>
   )
 }
@@ -552,7 +575,7 @@ function AccountDetail(props: { slot: Slot; reload: (force?: boolean) => Promise
   async function diag() {
     setRaw('查询中...')
     try {
-      setRaw(await feeRaw(slot.tel))
+      setRaw(await (slot.carrier === 'telecom' ? telecomRaw(slot.tel) : feeRaw(slot.tel)))
     } catch (e) {
       setRaw(errorWords(e))
     }
@@ -579,9 +602,9 @@ function AccountDetail(props: { slot: Slot; reload: (force?: boolean) => Promise
       <Group title="备注" note="小组件参数里写了备注时, 以参数为准。">
         <ActionRow icon="pencil" title="备注" value={getNames()[slot.tel] || '未设置'} action={rename} />
       </Group>
-      {slot.carrier === 'cmcc' ? (
-        <Group title="诊断" note={raw || '查看话费接口的原始返回 (只有金额字段), 余额显示不对时截图给开发者。'}>
-          <ActionRow icon="ladybug" title="话费原始数据" action={diag} />
+      {slot.carrier !== 'unicom' ? (
+        <Group title="诊断" note={raw || (slot.carrier === 'telecom' ? '列出电信接口返回的全部字段, 用来找积分、网龄这类还没显示的数据; 截图前遮住姓名等个人信息。' : '查看话费接口的原始返回 (只有金额字段), 余额显示不对时截图给开发者。')}>
+          <ActionRow icon="ladybug" title={slot.carrier === 'telecom' ? '接口原始字段' : '话费原始数据'} action={diag} />
         </Group>
       ) : null}
     </Page>
