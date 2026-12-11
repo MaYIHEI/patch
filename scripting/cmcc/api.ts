@@ -385,8 +385,8 @@ export async function importFromBoxJS(host: string): Promise<string[]> {
 }
 
 /** 电信: 手机号 + 服务密码, 登录成功才加入账号列表 */
-export async function addTelecomAccount(tel: string, password: string): Promise<void> {
-  await addTelecom(tel, password)
+export async function addTelecomAccount(tel: string, password: string, device: string): Promise<void> {
+  await addTelecom(tel, password, device)
   const tels = listAccounts()
   if (!tels.includes(tel)) Keychain.set(KEYCHAIN_ACCOUNTS, JSON.stringify([...tels, tel]))
   AppStorage.remove(CACHE_KEY + tel)

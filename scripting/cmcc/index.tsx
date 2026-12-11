@@ -495,10 +495,12 @@ function AccountsTab(props: Shared & { close: any }) {
     if (!tel) return
     const password = (await Dialog.prompt({ title: '服务密码', message: '电信营业厅服务密码, 只存在本机 Keychain。忘了可以在中国电信 App 里用短信重置', obscureText: true }))?.trim()
     if (!password) return
+    const device = (await Dialog.prompt({ title: '设备 ID', message: '电信要求新设备先用短信授权。在电脑上用 margrop/telecom-phone-device-id-tools 给这个号授权 (滑块和短信都由你自己完成), 把页面上的 DeviceId 粘到这里' }))?.trim()
+    if (!device) return
     setBusy(true)
     setNote('登录中国电信...')
     try {
-      await addTelecomAccount(tel, password)
+      await addTelecomAccount(tel, password, device)
       setNote('已添加电信号')
       await props.reload()
     } catch (e) {
@@ -550,7 +552,7 @@ function AccountsTab(props: Shared & { close: any }) {
       </Section>
       <Section
         header={<Text>中国电信 (测试)</Text>}
-        footer={<Text>电信 App 不能抓包, 改用手机号 + 服务密码登录, 不需要 Loon。登录失效时组件自动用密码重新登录。</Text>}
+        footer={<Text>电信 App 不能抓包, 改用手机号 + 服务密码 + 已授权的设备 ID 登录, 不需要 Loon。登录失效时组件自动用密码重新登录。</Text>}
       >
         <Button title="添加电信号" systemImage="plus.circle" disabled={busy} action={doAddTelecom} />
       </Section>

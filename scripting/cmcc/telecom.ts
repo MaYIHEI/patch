@@ -9,7 +9,8 @@ import { fetch } from 'scripting'
 import { CmccError, type Account, type FlowPart } from './types'
 
 // Keychain: telecom.login.<手机号> = { password, device, token, provinceCode, cityCode }
-// device: 每个号固定一个设备 ID, 重新登录时沿用, 免得每次都像换了新设备
+// device: 用户自己做过短信授权的「信任设备」ID (电信 2026 年起新设备密码登录报 3006).
+//   授权由用户本人完成 (电信下发的滑块 + 短信), 组件只负责带上这个 ID
 const KEYCHAIN_LOGIN = 'telecom.login.'
 
 const URL_LOGIN = 'https://appgologin.189.cn:9031/login/client/userLoginNormal'
@@ -28,10 +29,11 @@ export function removeTelecom(tel: string): void {
 }
 
 /** 添加电信号: 先登录一次验证密码, 成功才保存 */
-export async function addTelecom(tel: string, password: string): Promise<void> {
+export async function addTelecom(tel: string, password: string, device: string): Promise<void> {
   if (!/^1\d{10}$/.test(tel)) throw new CmccError('schema', '手机号格式不对')
   if (!password) throw new CmccError('schema', '服务密码为空')
-  await login(tel, { password })
+  if (!device) throw new CmccError('schema', '设备 ID 为空')
+  await login(tel, { password, device })
 }
 
 export async function loadTelecom(tel: string): Promise<Account> {
@@ -88,16 +90,17 @@ async function query(tel: string, cred: Cred, code = 'qryImportantData', fields?
 
 /** 用服务密码登录, 新 token 存回 Keychain */
 async function login(tel: string, cred: Cred): Promise<Cred> {
-  const ts = stamp()
-  const device = cred.device ?? String(Math.floor(Math.random() * 9e15 + 1e15))
+  const ts = stamp().slice(0, 12) + '00'
+  const device = cred.device
+  if (!device) throw new CmccError('auth', '电信登录失败: 缺设备 ID, 删掉这个号重新添加')
   const res = await post(URL_LOGIN, {
     content: {
       fieldData: {
         accountType: '',
         authentication: shift(cred.password),
-        deviceUid: device,
-        androidId: '',
-        isChinatelecom: '',
+        deviceUid: `3${tel}`,
+        androidId: shift(device),
+        isChinatelecom: '0',
         loginAuthCipherAsymmertric: rsa(`iPhone 14 15.4.0${device.slice(0, 12)}${tel}${ts}${cred.password}0$$$0.`),
         loginType: '4',
         phoneNum: shift(tel),
@@ -111,6 +114,7 @@ async function login(tel: string, cred: Cred): Promise<Cred> {
   const ok = r?.data?.loginSuccessResult
   if (r?.resultCode !== '0000' || !ok?.token) {
     const why = [r?.resultCode, r?.resultDesc].filter(Boolean).join(' ') || JSON.stringify(res).slice(0, 120)
+    if (r?.resultCode === '3006') throw new CmccError('auth', `电信登录失败: ${why} (设备 ID 没授权或已失效, 重新授权后删号再添加)`)
     throw new CmccError('auth', `电信登录失败: ${why}`)
   }
   const next: Cred = { password: cred.password, device, token: String(ok.token), provinceCode: String(ok.provinceCode ?? ''), cityCode: String(ok.cityCode ?? '') }
