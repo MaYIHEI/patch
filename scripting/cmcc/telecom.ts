@@ -8,7 +8,8 @@
 import { fetch } from 'scripting'
 import { CmccError, type Account, type FlowPart } from './types'
 
-// Keychain: telecom.login.<手机号> = { password, token, provinceCode, cityCode }
+// Keychain: telecom.login.<手机号> = { password, device, token, provinceCode, cityCode }
+// device: 每个号固定一个设备 ID, 重新登录时沿用, 免得每次都像换了新设备
 const KEYCHAIN_LOGIN = 'telecom.login.'
 
 const URL_LOGIN = 'https://appgologin.189.cn:9031/login/client/userLoginNormal'
@@ -18,7 +19,7 @@ const HEAD = { shopId: '20002', source: '110003', sourcePassword: 'Sid98s' }
 // 营业厅 App 登录用的 RSA 公钥 (公开), e = 65537
 const RSA_N = BigInt('0xc190b4f5e53855833ebf34e97ab3c18d3e87dd5b359b0a45a791a026eced8b8e43351fb74cbf3922a9dc54d368da9864472d7fd934c0971e73dc5bfb0386214204dd7ca85bf2f20e9561bf50b6ba08d3d7b5efab3e642b62bfb85b8a7d9c0938fdf625299c4968666d7d9701f2a3af6ee543223cca6ad3f5ca04ef2562137f83')
 
-type Cred = { password: string; token?: string; provinceCode?: string; cityCode?: string }
+type Cred = { password: string; device?: string; token?: string; provinceCode?: string; cityCode?: string }
 
 export const isTelecom = (tel: string) => Keychain.contains(KEYCHAIN_LOGIN + tel)
 
@@ -78,7 +79,7 @@ async function query(tel: string, cred: Cred): Promise<any> {
 /** 用服务密码登录, 新 token 存回 Keychain */
 async function login(tel: string, cred: Cred): Promise<Cred> {
   const ts = stamp()
-  const device = String(Math.floor(Math.random() * 9e15 + 1e15))
+  const device = cred.device ?? String(Math.floor(Math.random() * 9e15 + 1e15))
   const res = await post(URL_LOGIN, {
     content: {
       fieldData: {
@@ -99,7 +100,7 @@ async function login(tel: string, cred: Cred): Promise<Cred> {
   const r = res?.responseData
   const ok = r?.data?.loginSuccessResult
   if (r?.resultCode !== '0000' || !ok?.token) throw new CmccError('auth', `电信登录失败: ${r?.resultDesc ?? r?.resultCode ?? '无返回'}`)
-  const next: Cred = { password: cred.password, token: String(ok.token), provinceCode: String(ok.provinceCode ?? ''), cityCode: String(ok.cityCode ?? '') }
+  const next: Cred = { password: cred.password, device, token: String(ok.token), provinceCode: String(ok.provinceCode ?? ''), cityCode: String(ok.cityCode ?? '') }
   Keychain.set(KEYCHAIN_LOGIN + tel, JSON.stringify(next))
   return next
 }
