@@ -1,6 +1,6 @@
-# 🩹 cmcc · 中国移动话费流量
+# 🩹 cmcc · 中国移动 / 联通话费流量
 
-桌面显示中国移动话费、流量和账号信息，登录凭证自动续期，不用反复手动更新。
+桌面显示中国移动、中国联通的话费、流量和账号信息，按号码自动认出运营商，登录凭证自动续期，不用反复手动更新。
 
 12 种样式，每种回答一个问题，尺寸按内容来：
 
@@ -36,13 +36,17 @@ scripting://import_scripts?urls=%5B%22https%3A%2F%2Fwww.imarkr.com%2Fapi%2Fgithu
 ## 🚀 使用步骤
 
 1. 装好 [Scripting](https://apps.apple.com/app/scripting/id6479691128) 和 Loon，Loon 里装好 BoxJS
-2. Loon 导入 [paperclip 中国移动插件](https://github.com/MaYIHEI/paperclip/tree/main/app/cmcc)（Loon → 插件 → 添加，地址 `https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/loon/cmcc/cmcc.lpx`），先在后台划掉「中国移动」App 再重新打开，收到「获取成功」通知（直接切回已打开的 App 不会触发）
+2. Loon 导入 paperclip 插件（Loon → 插件 → 添加）：
+   - 中国移动：`https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/loon/cmcc/cmcc.lpx`
+   - 中国联通：`https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/loon/unicom/unicom.lpx`
+
+   已装 paperclip Cookie 合集插件的不用再装。先在后台划掉对应的运营商 App 再重新打开，收到「获取成功」通知（直接切回已打开的 App 不会触发）
 3. 保持 Loon 开启，在 Scripting 里运行 `cmcc`，点「从 BoxJS 导入」，看到 ✅ 即完成
 4. iPhone 桌面长按空白 → + → 搜 Scripting → 选 `cmcc`
 
-导入一次后小组件每次刷新会自动续期，之后不再需要 Loon。提示「凭证失效」时重复第 2、3 步。设置页「检查更新」会在原地更新脚本，账号和历史都保留。不要用安装链接重新导入，那样会清掉账号。
+导入一次后小组件每次刷新会自动续期，之后不再需要 Loon。提示「凭证失效」时重复第 2、3 步。移动号和联通号可以混着导入，小组件标题和图标按号码自动切换。设置页「检查更新」会在原地更新脚本，账号和历史都保留。不要用安装链接重新导入，那样会清掉账号。
 
-**多账号**：在中国移动 App 里用「切换账号」登录另一个号（不要「退出登录」），划掉重开 App 后再点「从 BoxJS 导入」，两个号都会保存。桌面放两个小组件，分别长按 → 编辑小组件 → 参数，填各自手机尾号 4 位；不填显示第一个号。
+**多账号**：在中国移动 / 中国联通 App 里用「切换账号」登录另一个号（不要「退出登录」），划掉重开 App 后再点「从 BoxJS 导入」，两个号都会保存。桌面放两个小组件，分别长按 → 编辑小组件 → 参数，填各自手机尾号 4 位；不填显示第一个号。
 
 **小组件参数**：写「样式名 尾号」，如 `账单卡 1234`、`双号对照 主号:1234,副号:5678`（中英文逗号、冒号都行）。只写尾号用这个尺寸的默认样式；只写两个尾号用双号对照；什么都不写用默认样式和第一个号。在 cmcc 的「小组件 → 换个样式」里点「用这个样式」会设为默认并复制参数。
 
@@ -108,3 +112,4 @@ scripting://import_scripts?urls=%5B%22https%3A%2F%2Fwww.imarkr.com%2Fapi%2Fgithu
 | 2026-12-10 | 2.2.3 | 测试版: 联通号显示会员等级 (如铂金会员) 和归属地; 联通没有的星级分和网龄换成归属地 |
 | 2026-12-10 | 2.2.4 | 测试版: 联通号加网龄; 四格里联通的星级分换成归属地 |
 | 2026-12-10 | 2.2.5 | 测试版: 修复百分比偶尔折成两行 |
+| 2026-12-11 | 2.3.0 | 正式版: 支持中国联通, 导入时按号码自动认出移动或联通, 标题和图标跟着变; 联通号登录过期后自动续期, 显示余额、流量、语音、积分、本月消费、费用明细、套餐、会员等级、归属地和网龄; 修复百分比偶尔折成两行 |
