@@ -13,7 +13,7 @@ import { CmccError, type Account, type FlowPart } from './types'
 const KEYCHAIN_LOGIN = 'telecom.login.'
 
 const URL_LOGIN = 'https://appgologin.189.cn:9031/login/client/userLoginNormal'
-const URL_QUERY = 'https://appfuwu.189.cn:9021/query/qryImportantData'
+const URL_QUERY = 'https://appfuwu.189.cn:9021/query/'
 const CLIENT_TYPE = '#12.2.0#channel50#iPhone 14 Pro#'
 const HEAD = { shopId: '20002', source: '110003', sourcePassword: 'Sid98s' }
 // 营业厅 App 登录用的 RSA 公钥 (公开), e = 65537
@@ -38,7 +38,7 @@ export async function loadTelecom(tel: string): Promise<Account> {
   return buildAccount(tel, await queryData(tel))
 }
 
-/** 诊断: qryImportantData 返回里的全部字段路径和值, 用来找积分、网龄这类还没接上的数据 */
+/** 诊断: 已知三个查询接口返回的全部字段路径和值, 用来找积分、网龄这类还没接上的数据 */
 export async function telecomRaw(tel: string): Promise<string> {
   const lines: string[] = []
   const walk = (x: unknown, path: string): void => {
@@ -46,7 +46,19 @@ export async function telecomRaw(tel: string): Promise<string> {
     if (x && typeof x === 'object') return Object.entries(x).forEach(([k, v]) => walk(v, path ? `${path}.${k}` : k))
     lines.push(`${path} = ${String(x).slice(0, 40)}`)
   }
+  lines.push('【qryImportantData 主查询】')
   walk(await queryData(tel), '')
+  const cred = JSON.parse(Keychain.get(KEYCHAIN_LOGIN + tel)!) as Cred
+  const d = new Date()
+  const extra: [string, Record<string, string>][] = [
+    ['userFluxPackage 流量包明细', { queryFlag: '0', accessAuth: '1' }],
+    ['qryShareUsage 共享用量', { billingCycle: `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}` }],
+  ]
+  for (const [title, fields] of extra) {
+    lines.push('', `【${title}】`)
+    const code = title.split(' ')[0]
+    walk((await query(tel, cred, code, fields).catch(e => `失败: ${(e as Error).message}`)) ?? '没有数据 (返回码不是 0000)', '')
+  }
   return lines.join('\n')
 }
 
@@ -63,14 +75,12 @@ async function queryData(tel: string): Promise<any> {
   return data
 }
 
-/** token 失效时返回 null */
-async function query(tel: string, cred: Cred): Promise<any> {
-  const res = await post(URL_QUERY, {
-    content: {
-      fieldData: { provinceCode: cred.provinceCode ?? '', cityCode: cred.cityCode ?? '', shopId: HEAD.shopId, isChinatelecom: '0', account: shift(tel) },
-      attach: 'test',
-    },
-    headerInfos: { code: 'qryImportantData', clientType: CLIENT_TYPE, timestamp: stamp(), ...HEAD, userLoginName: shift(tel), token: cred.token },
+/** token 失效时返回 null; code 是接口名, 默认主查询 */
+async function query(tel: string, cred: Cred, code = 'qryImportantData', fields?: Record<string, string>): Promise<any> {
+  const fieldData = fields ?? { provinceCode: cred.provinceCode ?? '', cityCode: cred.cityCode ?? '', shopId: HEAD.shopId, isChinatelecom: '0' }
+  const res = await post(URL_QUERY + code, {
+    content: { fieldData: { ...fieldData, account: shift(tel) }, attach: 'test' },
+    headerInfos: { code, clientType: CLIENT_TYPE, timestamp: stamp(), ...HEAD, userLoginName: shift(tel), token: cred.token },
   })
   const r = res?.responseData
   return r?.resultCode === '0000' && r?.data ? r.data : null
