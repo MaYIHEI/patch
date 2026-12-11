@@ -109,7 +109,10 @@ async function login(tel: string, cred: Cred): Promise<Cred> {
   })
   const r = res?.responseData
   const ok = r?.data?.loginSuccessResult
-  if (r?.resultCode !== '0000' || !ok?.token) throw new CmccError('auth', `电信登录失败: ${r?.resultDesc ?? r?.resultCode ?? '无返回'}`)
+  if (r?.resultCode !== '0000' || !ok?.token) {
+    const why = [r?.resultCode, r?.resultDesc].filter(Boolean).join(' ') || JSON.stringify(res).slice(0, 120)
+    throw new CmccError('auth', `电信登录失败: ${why}`)
+  }
   const next: Cred = { password: cred.password, device, token: String(ok.token), provinceCode: String(ok.provinceCode ?? ''), cityCode: String(ok.cityCode ?? '') }
   Keychain.set(KEYCHAIN_LOGIN + tel, JSON.stringify(next))
   return next
