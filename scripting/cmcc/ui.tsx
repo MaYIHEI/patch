@@ -13,6 +13,7 @@ import { RefreshIntent, PageSetIntent } from './app_intents'
 // 配色: 素净 = 浅白 / 深灰, 只有进度条和状态带颜色
 // ─────────────────────────────────────────────────────────────
 type Pair = { light: string; dark: string }
+export type { Key }
 export type Paint = Color | DynamicShapeStyle
 
 export const GREEN: Pair = { light: '#34C759', dark: '#30D158' }
@@ -105,7 +106,7 @@ export type Ctx = {
   size: Size
   family: Family
   inApp: boolean        // App 内预览: 不用 widgetBackground, 按钮不触发
-  slots: Slot[]         // 单号样式只用第一个; 双号 / 多号样式用全部
+  slots: Slot[]         // 单号样式只用第一个; 多号样式用全部
   page: number          // 多号翻页当前页
 }
 
@@ -146,6 +147,10 @@ export function metersOf(a: Account): Meter[] {
 
 /** 流量按 G / M, 语音按分钟 */
 export const amount = (key: Key, v: number) => (key === 'voice' ? `${Math.round(v)}分` : formatFlow(v))
+
+/** 窄格子用的短写: 64.84G → 64G, 不到 10G 留一位小数 4.38G → 4.4G */
+export const shortAmount = (key: Key, v: number) =>
+  amount(key, v).replace(/^(\d+\.\d+)G$/, (_, n) => `${Number(n) < 10 ? Number(n).toFixed(1) : Math.trunc(Number(n))}G`)
 
 /** 总量: 196.00G 写成 196G, 省宽度 */
 export const totalText = (key: Key, v: number) => amount(key, v).replace(/\.00G$/, 'G')
@@ -297,6 +302,17 @@ export function Brand(props: { ctx: Ctx; size: number; slots: Slot[]; iconOnly?:
   )
 }
 
+/** 运营商图标 + 号码备注, 同屏多个号时标在每个号前面 */
+export function NameTag(props: { ctx: Ctx; slot: Slot; strong?: boolean }) {
+  const { th } = props.ctx
+  return (
+    <HStack spacing={4}>
+      <Logo size={props.strong ? 14 : 12} carrier={props.slot.carrier} />
+      <Text font={props.strong ? 12 : 11} fontWeight={props.strong ? 'semibold' : 'regular'} foregroundStyle={props.strong ? th.t1 : th.t2} lineLimit={1} minScaleFactor={0.8}>{props.slot.name}</Text>
+    </HStack>
+  )
+}
+
 /** 右上角: 数据时间 + 刷新; 点一下跳过缓存重查 */
 export function SyncTap(props: { ctx: Ctx; t?: number; stale?: boolean }) {
   const { ctx } = props
@@ -313,13 +329,13 @@ export function SyncTap(props: { ctx: Ctx; t?: number; stale?: boolean }) {
   return <Button intent={RefreshIntent(undefined)} buttonStyle="plain">{body}</Button>
 }
 
-/** 标题行: 图标 + 标题 + 灰字, 右边时间刷新 */
-export function Header(props: { ctx: Ctx; sub?: string; right?: any }) {
+/** 标题行: 图标 + 标题 + 灰字, 右边时间刷新; 同屏多个号时传 slots */
+export function Header(props: { ctx: Ctx; sub?: string; right?: any; slots?: Slot[] }) {
   const { th } = props.ctx
   const slot = primary(props.ctx) ?? props.ctx.slots[0]
   return (
     <HStack spacing={5}>
-      <Brand ctx={props.ctx} size={18} slots={slot ? [slot] : []} />
+      <Brand ctx={props.ctx} size={18} slots={props.slots ?? (slot ? [slot] : [])} />
       {props.sub ? <Text font={11} foregroundStyle={th.t3} lineLimit={1}>{props.sub}</Text> : null}
       <Spacer minLength={4} />
       {props.right === undefined ? <SyncTap ctx={props.ctx} /> : props.right}

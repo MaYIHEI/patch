@@ -1,12 +1,12 @@
 // cmcc / styles/board.tsx
-// W 全景 / X 双号全景: 一个组件看全. 排法参考 loon-panel 全景看板
+// W 全景 / X 多号同屏: 一个组件看全. 排法参考 loon-panel 全景看板
 // 按套餐有几项 (1 / 2 / 3) 分别排版; 多个号时顶部是号码标签, 点一下切号
 
-import { VStack, HStack, Text, Spacer } from 'scripting'
+import { VStack, HStack, Text, Spacer, Rectangle } from 'scripting'
 import type { DynamicShapeStyle } from 'scripting'
 
 import {
-  Root, Header, Brand, SyncTap, Section, Tabs, tabsFull, Num, Label, Cell, Bar, ErrorBox, errorText, pageIndex, metersOf, amount, totalText, month, forecast, md, levelTag, infoCells, resetDays, pointsText,
+  Root, Header, Brand, SyncTap, Section, NameTag, Tabs, tabsFull, Num, Label, Cell, Bar, ErrorBox, errorText, pageIndex, metersOf, amount, shortAmount, totalText, month, forecast, md, levelTag, infoCells, resetDays, pointsText,
   balanceColor, balanceLabel, RED, type Ctx, type Meter, type Slot,
 } from '../ui'
 import type { Account } from '../api'
@@ -17,7 +17,7 @@ const dyn = (x: any) => x as DynamicShapeStyle
 const feeText = (a: Account) => (a.monthFee !== undefined ? `¥${a.monthFee.toFixed(2)}` : '-')
 
 /** 预测的一句短话: 几号用完 (红) / 够到月底 / 每天可用多少 */
-function planShort(m: Meter, slot: Slot): { text: string; bad: boolean } {
+export function planShort(m: Meter, slot: Slot): { text: string; bad: boolean } {
   const f = forecast(m, slot.hist)
   if (f.runOut) return { text: `${new Date(f.runOut).getDate()}日用完`, bad: true }
   if (f.avg !== null) return { text: '够到月底', bad: false }
@@ -170,7 +170,7 @@ function Small(props: { ctx: Ctx; slot: Slot; a: Account; ms: Meter[] }) {
               <HStack spacing={6}>
                 <Text font={11} foregroundStyle={th.t2} frame={{ width: 24, alignment: 'leading' }}>{m.label}</Text>
                 <Bar ctx={ctx} percent={m.percent} height={5} />
-                <Text font={11} fontWeight="semibold" fontDesign="rounded" monospacedDigit foregroundStyle={plan.bad ? dyn(RED) : th.t1} lineLimit={1} frame={{ width: 50, alignment: 'trailing' }}>{plan.bad ? plan.text.replace('用完', '完') : amount(m.key, m.remain).replace(/\.\d+G$/, 'G')}</Text>
+                <Text font={11} fontWeight="semibold" fontDesign="rounded" monospacedDigit foregroundStyle={plan.bad ? dyn(RED) : th.t1} lineLimit={1} frame={{ width: 50, alignment: 'trailing' }}>{plan.bad ? plan.text.replace('用完', '完') : shortAmount(m.key, m.remain)}</Text>
               </HStack>
             )
           })}
@@ -270,9 +270,9 @@ export function BoardStyle(props: { ctx: Ctx }) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// X 双号全景: 中号每个号一行, 各项对齐成列; 大号每个号一张卡
+// X 多号同屏: 中号两个号每个一行, 各项对齐成列; 大号两个号每个一张卡, 三四个号每个一行
 // ─────────────────────────────────────────────────────────────
-function DualTop(props: { ctx: Ctx; slots: Slot[] }) {
+export function ManyTop(props: { ctx: Ctx; slots: Slot[] }) {
   const { ctx } = props
   const loaded = props.slots.filter(s => s.account).map(s => s.account!)
   return (
@@ -285,9 +285,10 @@ function DualTop(props: { ctx: Ctx; slots: Slot[] }) {
   )
 }
 
-function DualFail(props: { ctx: Ctx; slot: Slot }) {
+/** 查询失败的号; 旁边已经写了名字时传 bare */
+export function SlotFail(props: { ctx: Ctx; slot: Slot; bare?: boolean }) {
   const msg = errorText(props.slot.error, props.slot.carrier)
-  return <Text font={11} foregroundStyle={props.ctx.th.t2} lineLimit={2}>{`${props.slot.name} · ${msg.title}: ${msg.hint}`}</Text>
+  return <Text font={11} foregroundStyle={props.ctx.th.t2} lineLimit={props.bare ? 3 : 2} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>{`${props.bare ? '' : `${props.slot.name} · `}${msg.title}: ${msg.hint}`}</Text>
 }
 
 function DualMedium(props: { ctx: Ctx; slots: Slot[] }) {
@@ -296,13 +297,13 @@ function DualMedium(props: { ctx: Ctx; slots: Slot[] }) {
   const cols = Math.max(1, ...slots.map(s => (s.account ? Math.min(3, metersOf(s.account).length) : 0)))
   const line = (s: Slot) => {
     const a = s.account
-    if (!a) return <DualFail ctx={ctx} slot={s} />
+    if (!a) return <SlotFail ctx={ctx} slot={s} />
     const ms = metersOf(a).slice(0, 3)
     return (
       <HStack spacing={10} frame={{ maxHeight: 'infinity' }}>
         <VStack alignment="leading" spacing={3} frame={{ width: 88, alignment: 'leading' }}>
           <HStack spacing={3}>
-            <Text font={11} foregroundStyle={th.t2} lineLimit={1} minScaleFactor={0.8}>{s.name}</Text>
+            <NameTag ctx={ctx} slot={s} />
             <Text font={10} foregroundStyle={th.t3} lineLimit={1} minScaleFactor={0.8}>{a.monthFee !== undefined ? `本月¥${a.monthFee.toFixed(0)}` : ''}</Text>
           </HStack>
           <Num value={a.balance.toFixed(2)} size={22} color={balanceColor(ctx, a)} />
@@ -318,7 +319,7 @@ function DualMedium(props: { ctx: Ctx; slots: Slot[] }) {
                 <Spacer minLength={2} />
                 <Text font={10} foregroundStyle={cols < 3 && plan.bad ? dyn(RED) : th.t3} monospacedDigit lineLimit={1}>{cols < 3 ? plan.text : `${Math.round(m.percent)}%`}</Text>
               </HStack>
-              <Num value={cols === 3 ? amount(m.key, m.remain).replace(/\.\d+G$/, 'G') : amount(m.key, m.remain)} size={13} color={plan.bad ? dyn(RED) : th.t1} />
+              <Num value={cols === 3 ? shortAmount(m.key, m.remain) : amount(m.key, m.remain)} size={13} color={plan.bad ? dyn(RED) : th.t1} />
               <Bar ctx={ctx} percent={m.percent} height={4} />
             </VStack>
           )
@@ -328,7 +329,7 @@ function DualMedium(props: { ctx: Ctx; slots: Slot[] }) {
   }
   return (
     <Root ctx={ctx} spacing={6}>
-      <DualTop ctx={ctx} slots={slots} />
+      <ManyTop ctx={ctx} slots={slots} />
       {line(slots[0])}
       <Section ctx={ctx} title="" />
       {line(slots[1])}
@@ -336,18 +337,19 @@ function DualMedium(props: { ctx: Ctx; slots: Slot[] }) {
   )
 }
 
-function DualPanel(props: { ctx: Ctx; s: Slot; roomy: boolean }) {
+export function SlotPanel(props: { ctx: Ctx; s: Slot; roomy: boolean; fill?: boolean }) {
   const { ctx, s } = props
   const { th } = ctx
+  const fill = props.fill ?? true
   const a = s.account
-  if (!a) return <Cell ctx={ctx} fill><DualFail ctx={ctx} slot={s} /></Cell>
+  if (!a) return <Cell ctx={ctx} fill={fill}><SlotFail ctx={ctx} slot={s} /></Cell>
   const ms = metersOf(a).slice(0, 3)
   return (
-    <Cell ctx={ctx} gap={7} fill>
+    <Cell ctx={ctx} gap={7} fill={fill}>
       <HStack alignment="bottom" spacing={10}>
         <VStack alignment="leading" spacing={3}>
           <HStack spacing={5}>
-            <Text font={12} fontWeight="semibold" foregroundStyle={th.t1} lineLimit={1}>{s.name}</Text>
+            <NameTag ctx={ctx} slot={s} strong />
             <Text font={10} foregroundStyle={a.balance < 0 ? dyn(RED) : th.t3} lineLimit={1}>{a.balance < 0 ? '已欠费' : a.user?.brand ?? ''}</Text>
           </HStack>
           <Num value={a.balance.toFixed(2)} size={25} color={balanceColor(ctx, a)} />
@@ -358,25 +360,83 @@ function DualPanel(props: { ctx: Ctx; s: Slot; roomy: boolean }) {
           <Num value={feeText(a)} size={13} color={th.t1} />
         </VStack>
       </HStack>
-      <Spacer minLength={0} />
+      {fill ? <Spacer minLength={0} /> : null}
       <VStack spacing={props.roomy ? 7 : 5}>{ms.map(m => <MeterRow ctx={ctx} m={m} slot={s} detail={props.roomy ? detailOf(m, s) : undefined} />)}</VStack>
-      <Spacer minLength={0} />
+      {fill ? <Spacer minLength={0} /> : null}
     </Cell>
+  )
+}
+
+/** 本月消费一行小字, 欠费时标红 */
+export function feeLine(a: Account): { text: string; bad: boolean } {
+  const bad = a.balance < 0
+  return { bad, text: [bad ? '欠费' : '', a.monthFee !== undefined ? `本月 ¥${a.monthFee.toFixed(0)}` : ''].filter(Boolean).join(' · ') }
+}
+
+export const RowLine = (props: { ctx: Ctx }) => <Rectangle fill={props.ctx.th.border} frame={{ maxWidth: 'infinity', height: 0.5 }} />
+
+/** 一项占一列: 标签 + 百分比, 剩余量, 进度条 (+ 几号用完) */
+export function MeterCol(props: { ctx: Ctx; m: Meter; slot: Slot; plan?: boolean }) {
+  const { ctx, m } = props
+  const { th } = ctx
+  const plan = planShort(m, props.slot)
+  return (
+    <VStack alignment="leading" spacing={3} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+      <HStack spacing={2}>
+        <Text font={10} foregroundStyle={th.t3} lineLimit={1}>{m.label}</Text>
+        <Spacer minLength={2} />
+        <Text font={10} foregroundStyle={th.t3} monospacedDigit lineLimit={1} minScaleFactor={0.8}>{`${Math.round(m.percent)}%`}</Text>
+      </HStack>
+      <Num value={shortAmount(m.key, m.remain)} size={13} color={plan.bad ? dyn(RED) : th.t1} />
+      <Bar ctx={ctx} percent={m.percent} height={4} />
+      {props.plan ? <Text font={10} foregroundStyle={plan.bad ? dyn(RED) : th.t3} lineLimit={1} minScaleFactor={0.7}>{plan.text}</Text> : null}
+    </VStack>
+  )
+}
+
+/** 大号三四个号: 每个号一行, 各项对齐成列 */
+function ManyRows(props: { ctx: Ctx; slots: Slot[] }) {
+  const { ctx, slots } = props
+  const roomy = slots.length < 4
+  const cols = Math.max(1, ...slots.map(s => (s.account ? metersOf(s.account).length : 0)))
+  return (
+    <Root ctx={ctx} spacing={6}>
+      <ManyTop ctx={ctx} slots={slots} />
+      {slots.map((s, i) => {
+        const a = s.account
+        const ms = a ? metersOf(a) : []
+        const fee = a ? feeLine(a) : undefined
+        return [
+          i ? <RowLine ctx={ctx} /> : null,
+          <HStack spacing={10} frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }}>
+            <VStack alignment="leading" spacing={2} frame={{ width: 88, alignment: 'leading' }}>
+              <NameTag ctx={ctx} slot={s} strong={roomy} />
+              {a ? <Num value={a.balance.toFixed(2)} size={roomy ? 25 : 22} color={balanceColor(ctx, a)} /> : null}
+              {fee ? <Text font={10} foregroundStyle={fee.bad ? dyn(RED) : ctx.th.t3} lineLimit={1} minScaleFactor={0.8}>{fee.text}</Text> : null}
+            </VStack>
+            {a ? Array.from({ length: cols }, (_, k) => (ms[k]
+              ? <MeterCol ctx={ctx} m={ms[k]} slot={s} plan={roomy} />
+              : <VStack frame={{ maxWidth: 'infinity' }} />)) : <SlotFail ctx={ctx} slot={s} bare />}
+          </HStack>,
+        ]
+      })}
+    </Root>
   )
 }
 
 export function DualBoardStyle(props: { ctx: Ctx }) {
   const { ctx } = props
-  const slots = ctx.slots.slice(0, 2)
+  const slots = ctx.slots.slice(0, ctx.size === 'l' ? 4 : 2)
   if (!slots.some(s => s.account)) return <NoData ctx={ctx} />
   if (slots.length < 2) return <Root ctx={ctx}><ErrorBox ctx={ctx} error={new Error('导入两个号后可用, 或在参数里填两个尾号')} /></Root>
   if (ctx.size !== 'l') return <DualMedium ctx={ctx} slots={slots} />
+  if (slots.length > 2) return <ManyRows ctx={ctx} slots={slots} />
   const rows = slots.reduce((n, s) => n + (s.account ? Math.min(3, metersOf(s.account).length) : 0), 0)
   return (
     <Root ctx={ctx} spacing={8}>
-      <DualTop ctx={ctx} slots={slots} />
-      <DualPanel ctx={ctx} s={slots[0]} roomy={rows <= 4} />
-      <DualPanel ctx={ctx} s={slots[1]} roomy={rows <= 4} />
+      <ManyTop ctx={ctx} slots={slots} />
+      <SlotPanel ctx={ctx} s={slots[0]} roomy={rows <= 4} />
+      <SlotPanel ctx={ctx} s={slots[1]} roomy={rows <= 4} />
     </Root>
   )
 }

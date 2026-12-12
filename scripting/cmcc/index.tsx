@@ -106,8 +106,8 @@ function isNewer(remote: string, local: string): boolean {
 
 const tailsOf = (slots: Slot[]) => slots.filter(s => s.account).map(s => s.account!.phoneTail)
 
-/** 某个样式的桌面参数: 多号样式带上所有尾号 */
-const paramFor = (s: StyleDef, slots: Slot[]) => paramOf(s, s.id === 'S' || s.id === 'X' ? tailsOf(slots).slice(0, 2) : [])
+/** 某个样式的桌面参数: 同屏多号的样式带上尾号, 大号最多 4 个 */
+const paramFor = (s: StyleDef, f: Family, slots: Slot[]) => paramOf(s, ['S', 'X', 'Y', 'Z'].includes(s.id) ? tailsOf(slots).slice(0, f === 'systemLarge' ? 4 : 2) : [])
 
 const notes = (s: StyleDef, real: boolean) => [!real ? '示例数据' : '', NEEDS_HIST.includes(s.id) ? '需要几天历史' : ''].filter(Boolean).join(' · ')
 
@@ -288,7 +288,7 @@ function StyleLibrary(props: Shared & { start: SizeTab; onChanged: () => void })
 function StyleDetail(props: { style: StyleDef; family: Family; slots: Slot[]; real: boolean; onChanged: () => void }) {
   const { style, family } = props
   const [note, setNote] = useState('')
-  const param = paramFor(style, props.slots)
+  const param = paramFor(style, family, props.slots)
   const sizes = (Object.keys(style.views) as Family[]).map(f => FAMILY_NAME[f]).join('、')
   const lock = family.startsWith('accessory')
 

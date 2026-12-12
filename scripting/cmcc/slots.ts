@@ -35,7 +35,7 @@ export function cachedSlots(): Slot[] {
   return listAccounts().map(tel => ({ name: names[tel] ?? `尾号 ${tel.slice(-4)}`, tel, carrier: carrierOf(tel), account: readCache(tel) ?? undefined, hist: histOf(tel) }))
 }
 
-/** 示例: 样式库预览用; 主号通用、定向、语音都有, 副号欠费且只有通用和语音 */
+/** 示例: 样式库预览用; 三家运营商各有, 主号通用、定向、语音都有, 副号欠费 */
 export function sampleSlots(): Slot[] {
   const now = Date.now()
   const hist = {
@@ -58,6 +58,24 @@ export function sampleSlots(): Slot[] {
           { name: '本月实时话费', amount: 46, time: now - 3600_000 },
           { name: '上月账单扣费', amount: 52, time: now - 7 * 86_400_000 },
         ],
+      },
+    },
+    {
+      name: '流量卡', tel: '13000000003', carrier: 'unicom', hist,
+      account: {
+        balance: 52.3, monthFee: 29, phoneTail: '0003', stale: false, fetchedAt: now, points: 830,
+        general: { totalMB: 133120, usedMB: 46080, remainMB: 87040 },
+        voice: { total: 200, used: 112, remain: 88 },
+        user: { brand: '冰激凌', member: '铂金会员', channel: '上海联通', netYears: 5.6 },
+      },
+    },
+    {
+      name: '电信号', tel: '13300000004', carrier: 'telecom', hist,
+      account: {
+        balance: 86, monthFee: 39.1, phoneTail: '0004', stale: false, fetchedAt: now, points: 2958,
+        general: { totalMB: 81920, usedMB: 6144, remainMB: 75776 },
+        voice: { total: 300, used: 20, remain: 280 },
+        user: { brand: '星卡' },
       },
     },
     {

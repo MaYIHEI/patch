@@ -1,14 +1,15 @@
 // cmcc / styles/multi.tsx
-// 多个号: 双号对照 / 多号翻页
+// 多个号: 多号对照 / 多号翻页
 
 import { VStack, HStack, Text, Spacer, Image, Button, Rectangle } from 'scripting'
 import type { DynamicShapeStyle } from 'scripting'
 
 import {
-  Root, Header, Brand, SyncTap, Tabs, tabsFull, pageIndex, Num, Label, Cell, Stat, Bar, MeterLine, MeterStack, ErrorBox, errorText, metersOf, amount, totalText, balanceColor, balanceLabel, pointsText, netText, resetDays, RED, ORANGE, type Ctx, type Slot,
+  Root, Header, NameTag, Brand, SyncTap, Tabs, tabsFull, pageIndex, Num, Label, Cell, Stat, Bar, MeterLine, MeterStack, ErrorBox, errorText, metersOf, amount, totalText, balanceColor, balanceLabel, pointsText, netText, resetDays, RED, ORANGE, type Ctx, type Slot,
 } from '../ui'
 import { PageIntent } from '../app_intents'
 import { NoData } from './basic'
+import { GridLarge } from './many'
 
 const dyn = (x: any) => x as DynamicShapeStyle
 
@@ -18,7 +19,7 @@ function SlotError(props: { ctx: Ctx; slot: Slot }) {
   const msg = errorText(props.slot.error, props.slot.carrier)
   return (
     <VStack alignment="leading" spacing={4} frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}>
-      <Label ctx={ctx} text={props.slot.name} />
+      <NameTag ctx={ctx} slot={props.slot} />
       <Spacer />
       <Image systemName="exclamationmark.triangle.fill" font={16} foregroundStyle={dyn(ORANGE)} />
       <Text font={12} fontWeight="semibold" foregroundStyle={ctx.th.t1}>{msg.title}</Text>
@@ -37,13 +38,14 @@ function syncOf(slots: Slot[]) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// S 双号对照: 左右两列 (原 0.4 双号版式)
+// S 多号对照: 左右两列 (原 0.4 双号版式); 大号三四个号用宫格
 // ─────────────────────────────────────────────────────────────
 export function DualStyle(props: { ctx: Ctx }) {
   const { ctx } = props
-  const slots = ctx.slots.slice(0, 2)
+  const slots = ctx.slots.slice(0, ctx.size === 'l' ? 4 : 2)
   if (!slots.some(s => s.account)) return <NoData ctx={ctx} />
-  if (slots.length < 2) return <Root ctx={ctx}><ErrorBox ctx={ctx} error={new Error('参数里填两个尾号, 如「双号对照 1234,5678」')} /></Root>
+  if (slots.length < 2) return <Root ctx={ctx}><ErrorBox ctx={ctx} error={new Error('参数里填两个尾号, 如「多号对照 1234,5678」')} /></Root>
+  if (slots.length > 2) return <GridLarge ctx={ctx} slots={slots} />
   const sync = syncOf(slots)
   const column = (s: Slot) => {
     const a = s.account
@@ -52,7 +54,7 @@ export function DualStyle(props: { ctx: Ctx }) {
     if (ctx.size === 's') {
       return (
         <VStack alignment="leading" spacing={2} frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}>
-          <Label ctx={ctx} text={s.name} />
+          <NameTag ctx={ctx} slot={s} />
           <Num value={a.balance.toFixed(2)} size={19} color={balanceColor(ctx, a)} />
           {ms.length > 2 ? null : <Text font={10} foregroundStyle={a.balance < 0 ? dyn(RED) : ctx.th.t3}>{a.balance < 0 ? '已欠费' : '余额'}</Text>}
           <Spacer />
@@ -70,8 +72,8 @@ export function DualStyle(props: { ctx: Ctx }) {
     const big = ctx.size === 'l'
     return (
       <VStack alignment="leading" spacing={big ? 6 : 1} frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}>
-        <HStack alignment="lastTextBaseline">
-          <Text font={big ? 12 : 11} fontWeight={big ? 'semibold' : 'regular'} foregroundStyle={big ? ctx.th.t1 : ctx.th.t2} lineLimit={1}>{a.balance < 0 && !big ? `${s.name} · 欠费` : s.name}</Text>
+        <HStack>
+          <NameTag ctx={ctx} strong={big} slot={a.balance < 0 && !big ? { ...s, name: `${s.name} · 欠费` } : s} />
           <Spacer />
           <Text font={10} foregroundStyle={ctx.th.t3} lineLimit={1}>{a.user?.brand ?? ''}</Text>
         </HStack>
@@ -96,7 +98,7 @@ export function DualStyle(props: { ctx: Ctx }) {
   }
   return (
     <Root ctx={ctx} spacing={ctx.size === 'l' ? 12 : 6}>
-      <Header ctx={ctx} right={<SyncTap ctx={ctx} t={sync.t} stale={sync.stale} />} />
+      <Header ctx={ctx} slots={slots} right={<SyncTap ctx={ctx} t={sync.t} stale={sync.stale} />} />
       <HStack alignment="top" spacing={ctx.size === 's' ? 10 : 14} frame={{ maxHeight: 'infinity' }}>
         {column(slots[0])}
         <VLine ctx={ctx} />
