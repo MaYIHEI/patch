@@ -155,7 +155,7 @@ export function PagerStyle(props: { ctx: Ctx }) {
       {big ? (
         <HStack spacing={6}>
           <Stat ctx={ctx} label="积分" value={pointsText(a)} size={13} />
-          <Stat ctx={ctx} label={s.carrier === 'unicom' ? '套餐' : '品牌'} value={a.user?.brand ?? '-'} size={13} />
+          <Stat ctx={ctx} label={s.carrier === 'cmcc' ? '品牌' : '套餐'} value={a.user?.brand ?? '-'} size={13} />
           <Stat ctx={ctx} label={infoStats(a).at(-1)![0]} value={infoStats(a).at(-1)![1]} size={13} />
         </HStack>
       ) : null}

@@ -118,7 +118,7 @@ export function AdaptiveStyle(props: { ctx: Ctx }) {
     )
   }
   const u = a.user
-  const stats: [string, string][] = [levelCell(a), ['积分', pointsText(a)], ...infoStats(a)]
+  const stats = ([levelCell(a), ['积分', pointsText(a)], ...infoStats(a)] as [string, string][]).filter(([, v]) => v !== '-')
   return (
     <Root ctx={ctx} spacing={14}>
       <Header ctx={ctx} sub={[u?.channel?.replace(/(移动|联通)$/, ''), u?.brand].filter(Boolean).join(' · ')} />

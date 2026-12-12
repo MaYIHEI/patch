@@ -87,7 +87,7 @@ function Chart(props: { ctx: Ctx; slot: Slot; m?: Meter; height: number }) {
 /** 账户信息压成一行 */
 function AccountStrip(props: { ctx: Ctx; a: Account }) {
   const { ctx, a } = props
-  const items = [['积分', pointsText(a)], levelCell(a), ...infoStats(a)]
+  const items = [['积分', pointsText(a)], levelCell(a), ...infoStats(a)].filter(([, v]) => v !== '-')
   return (
     <HStack spacing={0}>
       {items.map(([l, v], i) => [
