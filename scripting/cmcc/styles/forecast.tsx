@@ -337,7 +337,7 @@ export function MonthStyle(props: { ctx: Ctx }) {
               const fill: Paint = typeof v === 'number' ? `rgba(52,199,89,${(0.18 + (v / max) * 0.82).toFixed(2)})` : ctx.th.card
               return (
                 <RoundedRectangle cornerRadius={5} fill={fill} frame={{ maxWidth: 'infinity', height: 26 }}
-                  overlay={<Text font={10} foregroundStyle={dayNo === mo.day ? ctx.th.t1 : ctx.th.t3} fontWeight={dayNo === mo.day ? 'semibold' : 'regular'}>{String(dayNo)}</Text>} />
+                  overlay={<Text font={10} foregroundStyle={typeof v === 'number' || dayNo === mo.day ? ctx.th.t1 : ctx.th.t3} fontWeight={dayNo === mo.day ? 'semibold' : 'regular'}>{String(dayNo)}</Text>} />
               )
             })}
           </HStack>
