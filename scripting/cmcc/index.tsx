@@ -46,10 +46,10 @@ import { TelecomAuthPage } from './telecom_auth'
 
 declare const Safari: { openURL(url: string): Promise<boolean> }
 
-const BRANCH = 'testing'
-const REMOTE_META = `https://raw.githubusercontent.com/MaYIHEI/patch/${BRANCH}/scripting/cmcc/script.json`
-const PACKAGE_URL = `https://www.imarkr.com/api/github/download/MaYIHEI/patch/scripting/cmcc.zip?branch=${BRANCH}`
-const HOMEPAGE = 'https://github.com/MaYIHEI/patch/tree/main/scripting/cmcc'
+const BRANCH = 'main'
+const REMOTE_META = `https://raw.githubusercontent.com/MaYIHEI/patch/${BRANCH}/scripting/sanwang/script.json`
+const PACKAGE_URL = `https://www.imarkr.com/api/github/download/MaYIHEI/patch/scripting/sanwang.zip?branch=${BRANCH}`
+const HOMEPAGE = 'https://github.com/MaYIHEI/patch/tree/main/scripting/sanwang'
 const BG_PATH = () => Path.join(FileManager.appGroupDocumentsDirectory, 'cmcc', 'background.jpg')
 
 async function main() {
@@ -533,7 +533,7 @@ function AccountsTab(props: Shared & { close: any }) {
         <Button title="从 BoxJS 导入" systemImage="square.and.arrow.down" disabled={busy} action={doImport} />
       </Section>
       <Section
-        header={<Text>中国电信 (测试)</Text>}
+        header={<Text>中国电信</Text>}
         footer={<Text>不需要 Loon。第一次要拖滑块、收短信授权这台设备, 再输入服务密码; 登录失效时组件自动用密码重新登录。</Text>}
       >
         <NavigationLink destination={<TelecomAuthPage onAdded={props.reload} />}><Text foregroundStyle="systemBlue">添加电信号</Text></NavigationLink>

@@ -1,0 +1,26 @@
+{
+  "name": "CMCC",
+  "version": "3.0.0",
+  "description": "China Mobile / Unicom / Telecom balance & data widget",
+  "author": {
+    "name": "MaYIHEI",
+    "email": "MaYIHEI@github.com",
+    "homepage": "https://github.com/MaYIHEI"
+  },
+  "entry": "index.tsx",
+  "icon": "antenna.radiowaves.left.and.right",
+  "color": "rgba(0, 133, 208, 1)",
+  "runInApp": false,
+  "contributors": [],
+  "remoteResource": "https://www.imarkr.com/api/github/download/MaYIHEI/patch/scripting/sanwang.zip",
+  "iconImage": null,
+  "intentInputTypes": [],
+  "localizedNames": {
+    "en": "China Carriers",
+    "zh": "三网组件"
+  },
+  "localizedDescriptions": {
+    "en": "Shows China Mobile, Unicom and Telecom balance and data usage on your home screen.",
+    "zh": "在桌面显示中国移动、联通、电信的话费余额和流量剩余。"
+  }
+}
