@@ -39,7 +39,7 @@ iPhone 上点击下方链接, Scripting 会自动导入:
 scripting://import_scripts?urls=%5B%22https%3A%2F%2Fwww.imarkr.com%2Fapi%2Fgithub%2Fdownload%2FMaYIHEI%2Fpatch%2Fscripting%2Fsanwang.zip%22%5D
 ```
 
-已装旧版「中国移动」组件的不要点上面的链接, 在 App 的「设置 → 检查更新」里更新, 账号会保留。
+已装旧版「中国移动」组件的不要点上面的链接 (会另装一个没有账号的新组件), 在 App 的「设置 → 检查更新」里更新, 账号和桌面小组件都保留。
 
 ---
 

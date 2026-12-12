@@ -24,6 +24,11 @@ export async function installUpdate(packageUrl: string): Promise<void> {
     const from = Path.join(out, rel)
     const to = Path.join(Script.directory, rel)
     if (FileManager.isDirectorySync(from)) await FileManager.createDirectory(to, true)
+    else if (rel === 'script.json') {
+      // 脚本名保留本机原来的 (3.0.0 以前装的叫 CMCC), 改名可能丢按脚本隔离的 Keychain
+      const { name } = JSON.parse(FileManager.readAsStringSync(to))
+      await FileManager.writeAsString(to, JSON.stringify({ ...JSON.parse(FileManager.readAsStringSync(from)), name }, null, 2))
+    }
     else await FileManager.writeAsData(to, FileManager.readAsDataSync(from))
   }
 }
