@@ -37,8 +37,8 @@ export const STYLES: StyleDef[] = [
   { id: 'J', name: '用量月报', icon: 'square.grid.3x3.fill', desc: '本月合计、日均、最多一天; 大号是每天一格的热力日历', views: ML(MonthStyle) },
   { id: 'Q', name: '多号翻页', icon: 'hand.tap.fill', desc: '顶部号码标签, 点哪个看哪个', views: ML(PagerStyle) },
   { id: 'S', name: '多号对照', old: '双号对照', icon: 'rectangle.split.2x1.fill', desc: '两到四个号对着看, 按号数自动排版, 余额最醒目; 小号只放两个号', views: SML(DualStyle) },
-  { id: 'Y', name: '多号表格', icon: 'tablecells.fill', desc: '一个号一列, 余额和各项横着比; 最多四个号', views: { systemLarge: TableStyle } },
-  { id: 'Z', name: '主号优先', icon: 'star.square.fill', desc: '第一个号看全, 其余每个一行; 最多四个号', views: { systemLarge: FocusStyle } },
+  { id: 'Y', name: '多号表格', icon: 'tablecells.fill', desc: '一个号一列, 余额和各项横着比; 最多四个号', views: ML(TableStyle) },
+  { id: 'Z', name: '主号优先', icon: 'star.square.fill', desc: '第一个号看全, 其余每个一行; 最多四个号', views: ML(FocusStyle) },
   { id: 'V', name: '锁屏', icon: 'lock.fill', desc: '圆形: 通用剩余; 长条: 余额 + 通用; 单行', views: { accessoryCircular: LockCircular, accessoryRectangular: LockRect, accessoryInline: LockInline } },
 ]
 

@@ -119,6 +119,7 @@ export function FocusStyle(props: { ctx: Ctx }) {
   if (!slots.some(s => s.account)) return <NoData ctx={ctx} />
   if (slots.length < 2) return <Root ctx={ctx}><ErrorBox ctx={ctx} error={new Error(NEED_TWO)} /></Root>
   const rest = slots.slice(1)
+  if (ctx.size === 'm') return <FocusMedium ctx={ctx} slots={slots} />
   return (
     <Root ctx={ctx} spacing={6}>
       <ManyTop ctx={ctx} slots={slots} />
@@ -127,6 +128,68 @@ export function FocusStyle(props: { ctx: Ctx }) {
         i ? <RowLine ctx={ctx} /> : null,
         <FocusRow ctx={ctx} s={s} tight={rest.length > 2} />,
       ])}
+    </Root>
+  )
+}
+
+/** 中号里完整显示一个号 */
+function FocusPanel(props: { ctx: Ctx; s: Slot; width?: number }) {
+  const { ctx, s } = props
+  const a = s.account
+  const fee = a ? feeLine(a) : undefined
+  return (
+    <VStack alignment="leading" spacing={2} frame={{ width: props.width, maxWidth: props.width ? undefined : 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}>
+      <HStack spacing={4}>
+        <NameTag ctx={ctx} slot={s} strong />
+        <Spacer minLength={2} />
+        {fee ? <Text font={10} foregroundStyle={fee.bad ? dyn(RED) : ctx.th.t3} lineLimit={1} minScaleFactor={0.7}>{fee.text}</Text> : null}
+      </HStack>
+      {a ? [
+        <Num value={a.balance.toFixed(2)} size={25} color={balanceColor(ctx, a)} />,
+        <Spacer minLength={0} />,
+        <MeterStack ctx={ctx} ms={metersOf(a)} />,
+      ] : <SlotFail ctx={ctx} slot={s} bare />}
+    </VStack>
+  )
+}
+
+/** 中号: 左边主号; 右边其余每个一行, 只有一个时也完整显示 */
+function FocusMedium(props: { ctx: Ctx; slots: Slot[] }) {
+  const { ctx, slots } = props
+  const { th } = ctx
+  const rest = slots.slice(1)
+  const tight = rest.length > 2
+  return (
+    <Root ctx={ctx} spacing={6}>
+      <ManyTop ctx={ctx} slots={slots} />
+      <HStack spacing={12} frame={{ maxHeight: 'infinity' }}>
+        <FocusPanel ctx={ctx} s={slots[0]} width={rest.length > 1 ? 138 : undefined} />
+        <Rectangle fill={th.track} frame={{ width: 0.5, maxHeight: 'infinity' }} />
+        {rest.length === 1 ? <FocusPanel ctx={ctx} s={rest[0]} /> : (
+          <VStack spacing={4} frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }}>
+            {rest.map((s, i) => {
+              const a = s.account
+              const ms = a ? topTwo(metersOf(a), s) : []
+              return [
+                i ? <RowLine ctx={ctx} /> : null,
+                <VStack spacing={4} frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }}>
+                  <HStack spacing={4}>
+                    <NameTag ctx={ctx} slot={s} />
+                    <Spacer minLength={2} />
+                    {a
+                      ? <Num value={a.balance.toFixed(2)} size={tight ? 14 : 16} color={balanceColor(ctx, a)} />
+                      : <Text font={10} foregroundStyle={dyn(RED)} lineLimit={1}>{errorText(s.error, s.carrier).title}</Text>}
+                    {tight && ms[0] ? <HStack frame={{ width: 34 }}><Spacer minLength={0} /><Num value={shortAmount(ms[0].key, ms[0].remain)} size={11} color={planShort(ms[0], s).bad ? dyn(RED) : th.t2} /></HStack> : null}
+                  </HStack>
+                  {!ms[0] ? null : tight
+                    ? <Bar ctx={ctx} percent={ms[0].percent} height={4} />
+                    : <HStack spacing={8}>{ms.map(m => <MeterMini ctx={ctx} m={m} slot={s} font={11} />)}</HStack>}
+                </VStack>,
+              ]
+            })}
+          </VStack>
+        )}
+      </HStack>
     </Root>
   )
 }
@@ -154,7 +217,36 @@ function FocusRow(props: { ctx: Ctx; s: Slot; tight: boolean }) {
 // ─────────────────────────────────────────────────────────────
 // Y 多号表格: 一个号一列, 同一项横着比; 所有号都没有的项目不占行
 // ─────────────────────────────────────────────────────────────
+/** 中号: 只有数字, 不画进度条; 撑不到月底的标红 */
+function TableMedium(props: { ctx: Ctx; slots: Slot[] }) {
+  const { ctx, slots } = props
+  const { th } = ctx
+  const none = <Text font={11} foregroundStyle={th.t3}>—</Text>
+  const row = (label: string, cell: (s: Slot) => any) => (
+    <HStack spacing={6} frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }}>
+      <Text font={10} foregroundStyle={th.t3} lineLimit={1} frame={{ width: 24, alignment: 'leading' }}>{label}</Text>
+      {slots.map(s => <HStack frame={{ maxWidth: 'infinity' }}>{cell(s)}</HStack>)}
+    </HStack>
+  )
+  return (
+    <Root ctx={ctx} spacing={2}>
+      <ManyTop ctx={ctx} slots={slots} />
+      {row('', s => <NameTag ctx={ctx} slot={{ ...s, name: s.name.replace(/^尾号 /, '') }} />)}
+      <RowLine ctx={ctx} />
+      {row('余额', s => (s.account
+        ? <Num value={s.account.balance.toFixed(2)} size={14} color={balanceColor(ctx, s.account)} />
+        : <Text font={10} foregroundStyle={dyn(RED)} lineLimit={1} minScaleFactor={0.8}>{errorText(s.error, s.carrier).title}</Text>))}
+      {row('本月', s => (s.account?.monthFee !== undefined ? <Num value={`¥${s.account.monthFee.toFixed(0)}`} size={12} color={th.t1} /> : none))}
+      {usedKeys(slots).map(([k, label]) => row(label, s => {
+        const m = s.account ? metersOf(s.account).find(x => x.key === k) : undefined
+        return m ? <Num value={shortAmount(m.key, m.remain)} size={12} color={planShort(m, s).bad ? dyn(RED) : th.t1} /> : none
+      }))}
+    </Root>
+  )
+}
+
 const KEYS: [Key, string][] = [['gen', '通用'], ['tgt', '定向'], ['voice', '语音']]
+const usedKeys = (slots: Slot[]) => KEYS.filter(([k]) => slots.some(s => s.account && metersOf(s.account).some(m => m.key === k)))
 
 export function TableStyle(props: { ctx: Ctx }) {
   const { ctx } = props
@@ -163,6 +255,7 @@ export function TableStyle(props: { ctx: Ctx }) {
   if (!slots.some(s => s.account)) return <NoData ctx={ctx} />
   if (slots.length < 2) return <Root ctx={ctx}><ErrorBox ctx={ctx} error={new Error(NEED_TWO)} /></Root>
   const small = slots.length === MAX
+  if (ctx.size === 'm') return <TableMedium ctx={ctx} slots={slots} />
   const none = <Text font={11} foregroundStyle={th.t3}>—</Text>
   const row = (label: string, cell: (s: Slot) => any, head = false) => (
     <HStack spacing={8} frame={{ maxWidth: 'infinity', maxHeight: head ? undefined : 'infinity' }}>
@@ -170,7 +263,6 @@ export function TableStyle(props: { ctx: Ctx }) {
       {slots.map(s => <VStack spacing={3} frame={{ maxWidth: 'infinity' }}>{cell(s)}</VStack>)}
     </HStack>
   )
-  const keys = KEYS.filter(([k]) => slots.some(s => s.account && metersOf(s.account).some(m => m.key === k)))
   return (
     <Root ctx={ctx} spacing={5}>
       <ManyTop ctx={ctx} slots={slots} />
@@ -184,7 +276,7 @@ export function TableStyle(props: { ctx: Ctx }) {
         : <Text font={10} foregroundStyle={dyn(RED)} lineLimit={2} multilineTextAlignment="center">{errorText(s.error, s.carrier).title}</Text>))}
       <RowLine ctx={ctx} />
       {row('本月', s => (s.account?.monthFee !== undefined ? <Num value={`¥${s.account.monthFee.toFixed(small ? 0 : 2)}`} size={small ? 12 : 14} color={th.t1} /> : none))}
-      {keys.map(([k, label]) => [
+      {usedKeys(slots).map(([k, label]) => [
         <RowLine ctx={ctx} />,
         row(label, s => {
           const m = s.account ? metersOf(s.account).find(x => x.key === k) : undefined
