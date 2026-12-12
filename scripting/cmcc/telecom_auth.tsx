@@ -8,7 +8,7 @@
 
 import { Button, Navigation, SecureField, Text, TextField, WebView, useEffect, useState } from 'scripting'
 import { addTelecomAccount } from './api'
-import { _e } from './crypto'
+import { _b } from './crypto'
 import { Page, Panel } from './kit'
 import { base64, post, rsa, shift, stamp } from './telecom'
 import { CmccError } from './types'
@@ -59,12 +59,11 @@ async function getSlider(s: Session): Promise<{ bg: string; piece: string }> {
 
 /** 提交用户的拖动结果, 通过后发一条短信. 返回 false 表示滑块没通过 */
 async function sendSms(s: Session, drag: Drag): Promise<boolean> {
-  const key = Data.fromBase64String(s.slider.extra)?.toUint8Array()
-  if (key?.length !== 16) throw new CmccError('schema', '电信滑块的格式变了')
+  const enc = (text: string) => _b(text, s.slider.extra)
   const check = await call('verificationSliderPicture', {
     account: shift(s.tel), clientType: '1', deviceUid: shift(s.device), key: s.slider.key, scene: '1', shopId: '20002',
-    distance: ecb(drag.distance.toFixed(4), key), slidingTrack: ecb(drag.track, key),
-    startTime: ecb(String(drag.start), key), endTime: ecb(String(drag.end), key),
+    distance: enc(drag.distance.toFixed(4)), slidingTrack: enc(drag.track),
+    startTime: enc(String(drag.start)), endTime: enc(String(drag.end)),
   })
   const sign = check.data?.signSignatureString
   if (!sign) return false
@@ -83,16 +82,6 @@ async function smsLogin(s: Session, code: string): Promise<void> {
     loginType: '2', phoneNum: shift(s.tel), signSignatureString: '', systemVersion: '16.1.1',
   }, { userLoginName: shift(s.tel), timestamp: ts })
   if (!r.data?.loginSuccessResult?.token) throw fail('短信登录失败', r)
-}
-
-/** AES-128-ECB + PKCS7: crypto.ts 只有 CBC, 逐块用全 0 IV 加密取第一块, 结果相同 */
-function ecb(text: string, key: Uint8Array): string {
-  const iv = new Uint8Array(16)
-  const out: number[] = []
-  for (let i = 0; i <= text.length; i += 16) {
-    out.push(...Data.fromBase64String(_e(text.slice(i, i + 16), key, iv))!.toUint8Array()!.slice(0, 16))
-  }
-  return base64(out)
 }
 
 /** 只收 base64 图片: 内容会拼进本地网页 */

@@ -14,7 +14,7 @@ const S0=(()=>{const s=new Uint8Array(256);let p=1,q=1;do{p=p^(p<<1)^((p&0x80)?0
 const S1=(()=>{const inv=new Uint8Array(256);for(let i=0;i<256;i++)inv[S0[i]]=i;return inv;})();
 function xt(a){return ((a<<1)^((a&0x80)?0x11b:0))&0xff;}
 function mul(a,b){let r=0;for(let i=0;i<8;i++){if(b&1)r^=a;const hi=a&0x80;a=(a<<1)&0xff;if(hi)a^=0x1b;b>>=1;}return r&0xff;}
-function kx(key){const Nk=4,Nr=10,w=new Uint8Array(16*(Nr+1));w.set(key);const rcon=[0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80,0x1b,0x36];let i=Nk;const t=new Uint8Array(4);while(i<4*(Nr+1)){for(let k=0;k<4;k++)t[k]=w[(i-1)*4+k];if(i%Nk===0){const tmp=t[0];t[0]=S0[t[1]]^rcon[i/Nk-1];t[1]=S0[t[2]];t[2]=S0[t[3]];t[3]=S0[tmp];}for(let k=0;k<4;k++)w[i*4+k]=w[(i-Nk)*4+k]^t[k];i++;}return {w,Nr};}
+function kx(key){const Nk=key.length/4,Nr=Nk+6,w=new Uint8Array(16*(Nr+1));w.set(key);const rcon=[0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80,0x1b,0x36];let i=Nk;const t=new Uint8Array(4);while(i<4*(Nr+1)){for(let k=0;k<4;k++)t[k]=w[(i-1)*4+k];if(i%Nk===0){const tmp=t[0];t[0]=S0[t[1]]^rcon[i/Nk-1];t[1]=S0[t[2]];t[2]=S0[t[3]];t[3]=S0[tmp];}else if(Nk===8&&i%Nk===4)for(let k=0;k<4;k++)t[k]=S0[t[k]];for(let k=0;k<4;k++)w[i*4+k]=w[(i-Nk)*4+k]^t[k];i++;}return {w,Nr};}
 function eb(st,w,Nr){const s=st.slice();for(let k=0;k<16;k++)s[k]^=w[k];for(let r=1;r<Nr;r++){for(let k=0;k<16;k++)s[k]=S0[s[k]];sr(s);mc(s);for(let k=0;k<16;k++)s[k]^=w[r*16+k];}for(let k=0;k<16;k++)s[k]=S0[s[k]];sr(s);for(let k=0;k<16;k++)s[k]^=w[Nr*16+k];return s;}
 function db(st,w,Nr){const s=st.slice();for(let k=0;k<16;k++)s[k]^=w[Nr*16+k];for(let r=Nr-1;r>=1;r--){isr(s);for(let k=0;k<16;k++)s[k]=S1[s[k]];for(let k=0;k<16;k++)s[k]^=w[r*16+k];imc(s);}isr(s);for(let k=0;k<16;k++)s[k]=S1[s[k]];for(let k=0;k<16;k++)s[k]^=w[k];return s;}
 function sr(s){const t=[s[0],s[5],s[10],s[15],s[4],s[9],s[14],s[3],s[8],s[13],s[2],s[7],s[12],s[1],s[6],s[11]];for(let i=0;i<16;i++)s[i]=t[i];}
@@ -25,10 +25,11 @@ function ce(plainBytes,keyText,ivText){const {w,Nr}=kx(a0(keyText)),iv=a0(ivText
 function cd(cipherBytes,keyText,ivText){const {w,Nr}=kx(a0(keyText)),iv=a0(ivText),out=new Uint8Array(cipherBytes.length);let prev=iv;for(let i=0;i<cipherBytes.length;i+=16){const blk=cipherBytes.subarray(i,i+16),pt=db(blk.slice(),w,Nr);for(let k=0;k<16;k++)pt[k]^=prev[k];out.set(pt,i);prev=blk;}const pad=out[out.length-1];return out.slice(0,out.length-(pad>0&&pad<=16?pad:0));}
 const _e=(plainStr,keyText,ivText)=>a3(ce(a0(plainStr),keyText,ivText));
 const _d=(b64str,keyText,ivText)=>a1(cd(a4(b64str),keyText,ivText));
+const _b=(plainStr,keyB64)=>{const key=a4(keyB64);if(![16,24,32].includes(key.length))throw new Error('AES key '+key.length);const {w,Nr}=kx(key),p=a0(plainStr),pad=16-(p.length%16),buf=new Uint8Array(p.length+pad).fill(pad);buf.set(p);const out=new Uint8Array(buf.length);for(let i=0;i<buf.length;i+=16)out.set(eb(buf.subarray(i,i+16),w,Nr),i);return a3(out);};
 function _n(){let s='';for(let i=0;i<8;i++)s+=Math.floor(Math.random()*10);return s;}
 
 const _N=BigInt('0x'+_s('jaPSrhFoDSmV6Nf6QjUDdcG0+JnqDSxJatj3wOkBIkRjjbKK/BxoWHSV54CkQjMEfZKL/czgCCsfboClx7JQJUQ0zO/bqxlpXH+b4db5Rz4FfDiNrZ3pCHhNYYOmk+4EJUwuzbiK/xg4C3HH5Nn0QmJWQmKM+Mi8DyUXYYOnxeNSI1pynejW/hU9UyLEtoPxEjAqQmmI/c/lDCIVYYP1wLBQP1spn+iMqUgxAiWSs9H3RlkuQWGL/MjrUypGZNL1xrRMP1Esl7uK+xthVnPAsdOjvAh8TD2P+srrBChDY4Cmxv0ebVwol+7Z9kJhVXXEtIab7VwtRjqE/MvlCXMTNQ=='));
 function mp(b,e,mo){let r=1n;b%=mo;while(e>0n){if(e&1n)r=(r*b)%mo;e>>=1n;b=(b*b)%mo;}return r;}
 function _c(tel){const d=new Date(),p=x=>String(x).padStart(2,'0');const msg=a0(_s('2PCLr01mAA==')+tel+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds()));const eb_=[0,2];while(eb_.length<128-msg.length-1)eb_.push(1+Math.floor(Math.random()*255));eb_.push(0,...msg);const h=mp(BigInt('0x'+a2(eb_)),65537n,_N).toString(16).padStart(256,'0');const o=new Uint8Array(128);for(let i=0;i<128;i++)o[i]=parseInt(h.substr(i*2,2),16);return a3(o);}
 
-export { _h, _e, _d, _n, _c, _s }
+export { _h, _e, _d, _b, _n, _c, _s }
