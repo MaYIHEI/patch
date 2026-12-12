@@ -270,7 +270,7 @@ export function BoardStyle(props: { ctx: Ctx }) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// X 多号同屏: 中号两个号每个一行, 各项对齐成列; 大号两个号每个一张卡, 三四个号每个一行
+// X 多号同屏: 按号数自动换排法. 中号每个号一行; 大号两个号每个一张卡, 三四个号每个一行
 // ─────────────────────────────────────────────────────────────
 export function ManyTop(props: { ctx: Ctx; slots: Slot[] }) {
   const { ctx } = props
@@ -394,6 +394,53 @@ export function MeterCol(props: { ctx: Ctx; m: Meter; slot: Slot; plan?: boolean
   )
 }
 
+/** 窄版: 标签和剩余量一行, 下面进度条 */
+export function MeterMini(props: { ctx: Ctx; m: Meter; slot: Slot; font?: number }) {
+  const { ctx, m } = props
+  return (
+    <VStack spacing={3} frame={{ maxWidth: 'infinity' }}>
+      <HStack spacing={2}>
+        <Text font={10} foregroundStyle={ctx.th.t3} lineLimit={1}>{m.label}</Text>
+        <Spacer minLength={2} />
+        <Num value={shortAmount(m.key, m.remain)} size={props.font ?? 12} color={planShort(m, props.slot).bad ? dyn(RED) : ctx.th.t1} />
+      </HStack>
+      <Bar ctx={ctx} percent={m.percent} height={4} />
+    </VStack>
+  )
+}
+
+/** 只放得下两项时: 通用 + 语音; 定向撑不到月底就顶替语音 */
+export function topTwo(ms: Meter[], slot: Slot): Meter[] {
+  if (ms.length < 3) return ms
+  const tgt = ms.find(m => m.key === 'tgt')
+  return tgt && planShort(tgt, slot).bad ? [ms[0], tgt] : [ms[0], ms[ms.length - 1]]
+}
+
+/** 中号三四个号: 每个号压成一行 */
+function ManyMedium(props: { ctx: Ctx; slots: Slot[] }) {
+  const { ctx, slots } = props
+  return (
+    <Root ctx={ctx} spacing={4}>
+      <ManyTop ctx={ctx} slots={slots} />
+      {slots.map((s, i) => {
+        const a = s.account
+        const ms = a ? topTwo(metersOf(a), s) : []
+        return [
+          i ? <RowLine ctx={ctx} /> : null,
+          <HStack spacing={10} frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }}>
+            <HStack frame={{ width: 60, alignment: 'leading' }}><NameTag ctx={ctx} slot={s} /></HStack>
+            {a ? [
+              <HStack frame={{ width: 58, alignment: 'leading' }}><Num value={a.balance.toFixed(2)} size={15} color={balanceColor(ctx, a)} /></HStack>,
+              ...ms.map(m => <MeterMini ctx={ctx} m={m} slot={s} />),
+              ms.length === 1 ? <VStack frame={{ maxWidth: 'infinity' }} /> : null,
+            ] : <Text font={10} foregroundStyle={ctx.th.t2} lineLimit={1} minScaleFactor={0.8} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>{`${errorText(s.error, s.carrier).title}, 打开 Scripting 查看`}</Text>}
+          </HStack>,
+        ]
+      })}
+    </Root>
+  )
+}
+
 /** 大号三四个号: 每个号一行, 各项对齐成列 */
 function ManyRows(props: { ctx: Ctx; slots: Slot[] }) {
   const { ctx, slots } = props
@@ -426,11 +473,11 @@ function ManyRows(props: { ctx: Ctx; slots: Slot[] }) {
 
 export function DualBoardStyle(props: { ctx: Ctx }) {
   const { ctx } = props
-  const slots = ctx.slots.slice(0, ctx.size === 'l' ? 4 : 2)
+  const slots = ctx.slots.slice(0, 4)
   if (!slots.some(s => s.account)) return <NoData ctx={ctx} />
   if (slots.length < 2) return <Root ctx={ctx}><ErrorBox ctx={ctx} error={new Error('导入两个号后可用, 或在参数里填两个尾号')} /></Root>
+  if (slots.length > 2) return ctx.size === 'l' ? <ManyRows ctx={ctx} slots={slots} /> : <ManyMedium ctx={ctx} slots={slots} />
   if (ctx.size !== 'l') return <DualMedium ctx={ctx} slots={slots} />
-  if (slots.length > 2) return <ManyRows ctx={ctx} slots={slots} />
   const rows = slots.reduce((n, s) => n + (s.account ? Math.min(3, metersOf(s.account).length) : 0), 0)
   return (
     <Root ctx={ctx} spacing={8}>

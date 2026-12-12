@@ -28,7 +28,7 @@ const ML = (v: View) => ({ systemMedium: v, systemLarge: v })
 export const STYLES: StyleDef[] = [
   { id: 'W', name: '全景', icon: 'rectangle.3.group.bubble.fill', desc: '余额、每项预测、积分网龄、近 7 天; 多号点标签切换', views: SML(BoardStyle) },
   { id: 'A', name: '自适应', icon: 'rectangle.3.group.fill', desc: '余额 + 套餐里有的每一项, 按项数自动排版', views: SML(AdaptiveStyle) },
-  { id: 'X', name: '多号同屏', old: '双号全景', icon: 'rectangle.split.1x2.fill', desc: '每个号一行, 看余额、本月和每项够不够用; 中号两个号, 大号最多四个号', views: ML(DualBoardStyle) },
+  { id: 'X', name: '多号同屏', old: '双号全景', icon: 'rectangle.split.1x2.fill', desc: '两到四个号同屏, 按号数自动排版; 看每项够不够用', views: ML(DualBoardStyle) },
   { id: 'B', name: '大字余额', icon: 'textformat.size', desc: '只有一个居中的大余额', views: SM(BigBalanceStyle) },
   { id: 'D', name: '账单卡', icon: 'creditcard.fill', desc: '做成一张银行卡: 余额、尾号、本月消费', views: { systemMedium: BillStyle } },
   { id: 'E', name: '今日额度', icon: 'gauge.with.needle', desc: '今天用了多少 / 今天能用多少, 超了提醒', views: { ...SM(TodayStyle), accessoryCircular: TodayLock } },
@@ -36,7 +36,7 @@ export const STYLES: StyleDef[] = [
   { id: 'G', name: '用量预测', icon: 'chart.line.uptrend.xyaxis', desc: '每天可用多少, 照日均几号用完', views: SML(ForecastStyle) },
   { id: 'J', name: '用量月报', icon: 'square.grid.3x3.fill', desc: '本月合计、日均、最多一天; 大号是每天一格的热力日历', views: ML(MonthStyle) },
   { id: 'Q', name: '多号翻页', icon: 'hand.tap.fill', desc: '顶部号码标签, 点哪个看哪个', views: ML(PagerStyle) },
-  { id: 'S', name: '多号对照', old: '双号对照', icon: 'rectangle.split.2x1.fill', desc: '每个号一格, 余额最醒目; 小号和中号两个号, 大号最多四个号', views: SML(DualStyle) },
+  { id: 'S', name: '多号对照', old: '双号对照', icon: 'rectangle.split.2x1.fill', desc: '两到四个号对着看, 按号数自动排版, 余额最醒目; 小号只放两个号', views: SML(DualStyle) },
   { id: 'Y', name: '多号表格', icon: 'tablecells.fill', desc: '一个号一列, 余额和各项横着比; 最多四个号', views: { systemLarge: TableStyle } },
   { id: 'Z', name: '主号优先', icon: 'star.square.fill', desc: '第一个号看全, 其余每个一行; 最多四个号', views: { systemLarge: FocusStyle } },
   { id: 'V', name: '锁屏', icon: 'lock.fill', desc: '圆形: 通用剩余; 长条: 余额 + 通用; 单行', views: { accessoryCircular: LockCircular, accessoryRectangular: LockRect, accessoryInline: LockInline } },

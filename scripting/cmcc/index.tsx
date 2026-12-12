@@ -106,8 +106,8 @@ function isNewer(remote: string, local: string): boolean {
 
 const tailsOf = (slots: Slot[]) => slots.filter(s => s.account).map(s => s.account!.phoneTail)
 
-/** 某个样式的桌面参数: 同屏多号的样式带上尾号, 大号最多 4 个 */
-const paramFor = (s: StyleDef, f: Family, slots: Slot[]) => paramOf(s, ['S', 'X', 'Y', 'Z'].includes(s.id) ? tailsOf(slots).slice(0, f === 'systemLarge' ? 4 : 2) : [])
+/** 某个样式的桌面参数: 同屏多号的样式带上尾号, 最多 4 个, 小号 2 个 */
+const paramFor = (s: StyleDef, f: Family, slots: Slot[]) => paramOf(s, ['S', 'X', 'Y', 'Z'].includes(s.id) ? tailsOf(slots).slice(0, f === 'systemSmall' ? 2 : 4) : [])
 
 const notes = (s: StyleDef, real: boolean) => [!real ? '示例数据' : '', NEEDS_HIST.includes(s.id) ? '需要几天历史' : ''].filter(Boolean).join(' · ')
 

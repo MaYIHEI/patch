@@ -1,5 +1,5 @@
 // cmcc / styles/many.tsx
-// 大号同屏 2-4 个号: 宫格 (多号对照三四个号时用) / Y 多号表格 / Z 主号优先
+// 同屏 2-4 个号: 宫格、分列 (多号对照三四个号的大号、中号) / Y 多号表格 / Z 主号优先
 
 import { VStack, HStack, Text, Spacer, Rectangle } from 'scripting'
 import type { DynamicShapeStyle } from 'scripting'
@@ -9,7 +9,7 @@ import {
   balanceColor, RED, type Ctx, type Key, type Slot,
 } from '../ui'
 import { NoData } from './basic'
-import { ManyTop, SlotFail, SlotPanel, MeterCol, feeLine, planShort, RowLine } from './board'
+import { ManyTop, SlotFail, SlotPanel, MeterCol, MeterMini, topTwo, feeLine, planShort, RowLine } from './board'
 
 const dyn = (x: any) => x as DynamicShapeStyle
 const MAX = 4
@@ -80,6 +80,37 @@ export function GridLarge(props: { ctx: Ctx; slots: Slot[] }) {
 }
 
 // ─────────────────────────────────────────────────────────────
+// 分列: 中号多号对照三四个号, 一个号一列
+// ─────────────────────────────────────────────────────────────
+export function ColumnsMedium(props: { ctx: Ctx; slots: Slot[] }) {
+  const { ctx, slots } = props
+  const { th } = ctx
+  return (
+    <Root ctx={ctx} spacing={6}>
+      <ManyTop ctx={ctx} slots={slots} />
+      <HStack alignment="top" spacing={7} frame={{ maxHeight: 'infinity' }}>
+        {slots.map((s, i) => {
+          const a = s.account
+          const fee = a ? feeLine(a) : undefined
+          return [
+            i ? <Rectangle fill={th.track} frame={{ width: 0.5, maxHeight: 'infinity' }} /> : null,
+            <VStack alignment="leading" spacing={4} frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}>
+              <NameTag ctx={ctx} slot={s} />
+              {a ? [
+                <Num value={a.balance.toFixed(2)} size={16} color={balanceColor(ctx, a)} />,
+                <Text font={10} foregroundStyle={fee!.bad ? dyn(RED) : th.t3} lineLimit={1} minScaleFactor={0.7}>{fee!.text}</Text>,
+                <Spacer minLength={0} />,
+                ...topTwo(metersOf(a), s).map(m => <MeterMini ctx={ctx} m={m} slot={s} font={11} />),
+              ] : <Text font={10} foregroundStyle={th.t2} lineLimit={4}>{`${errorText(s.error, s.carrier).title}, 打开 Scripting 查看`}</Text>}
+            </VStack>,
+          ]
+        })}
+      </HStack>
+    </Root>
+  )
+}
+
+// ─────────────────────────────────────────────────────────────
 // Z 主号优先: 第一个号用完整卡片, 其余每个一行
 // ─────────────────────────────────────────────────────────────
 export function FocusStyle(props: { ctx: Ctx }) {
@@ -114,16 +145,7 @@ function FocusRow(props: { ctx: Ctx; s: Slot; tight: boolean }) {
       </VStack>
       {a ? metersOf(a).map(m => {
         if (!tight) return <MeterCol ctx={ctx} m={m} slot={s} />
-        return (
-          <VStack spacing={3} frame={{ maxWidth: 'infinity' }}>
-            <HStack spacing={2}>
-              <Text font={10} foregroundStyle={th.t3} lineLimit={1}>{m.label}</Text>
-              <Spacer minLength={2} />
-              <Num value={shortAmount(m.key, m.remain)} size={12} color={planShort(m, s).bad ? dyn(RED) : th.t1} />
-            </HStack>
-            <Bar ctx={ctx} percent={m.percent} height={4} />
-          </VStack>
-        )
+        return <MeterMini ctx={ctx} m={m} slot={s} />
       }) : <SlotFail ctx={ctx} slot={s} bare />}
     </HStack>
   )

@@ -9,7 +9,7 @@ import {
 } from '../ui'
 import { PageIntent } from '../app_intents'
 import { NoData } from './basic'
-import { GridLarge } from './many'
+import { GridLarge, ColumnsMedium } from './many'
 
 const dyn = (x: any) => x as DynamicShapeStyle
 
@@ -38,14 +38,14 @@ function syncOf(slots: Slot[]) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// S 多号对照: 左右两列 (原 0.4 双号版式); 大号三四个号用宫格
+// S 多号对照: 左右两列 (原 0.4 双号版式); 三四个号时中号分列、大号宫格
 // ─────────────────────────────────────────────────────────────
 export function DualStyle(props: { ctx: Ctx }) {
   const { ctx } = props
-  const slots = ctx.slots.slice(0, ctx.size === 'l' ? 4 : 2)
+  const slots = ctx.slots.slice(0, ctx.size === 's' ? 2 : 4)
   if (!slots.some(s => s.account)) return <NoData ctx={ctx} />
   if (slots.length < 2) return <Root ctx={ctx}><ErrorBox ctx={ctx} error={new Error('参数里填两个尾号, 如「多号对照 1234,5678」')} /></Root>
-  if (slots.length > 2) return <GridLarge ctx={ctx} slots={slots} />
+  if (slots.length > 2) return ctx.size === 'l' ? <GridLarge ctx={ctx} slots={slots} /> : <ColumnsMedium ctx={ctx} slots={slots} />
   const sync = syncOf(slots)
   const column = (s: Slot) => {
     const a = s.account
