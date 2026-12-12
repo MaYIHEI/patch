@@ -6,7 +6,7 @@ import { VStack, HStack, Text, Spacer } from 'scripting'
 import type { DynamicShapeStyle } from 'scripting'
 
 import {
-  Root, Header, Brand, SyncTap, Section, Tabs, Num, Label, Cell, Bar, ErrorBox, errorText, pageIndex, metersOf, amount, totalText, month, forecast, md, levelTag, infoCells, resetDays, pointsText,
+  Root, Header, Brand, SyncTap, Section, Tabs, tabsFull, Num, Label, Cell, Bar, ErrorBox, errorText, pageIndex, metersOf, amount, totalText, month, forecast, md, levelTag, infoCells, resetDays, pointsText,
   balanceColor, balanceLabel, RED, type Ctx, type Meter, type Slot,
 } from '../ui'
 import type { Account } from '../api'
@@ -119,7 +119,7 @@ function Top(props: { ctx: Ctx; a: Account; index: number }) {
   const sub = [a.user?.brand, levelTag(a)].filter(Boolean).join(' · ')
   return (
     <HStack spacing={6}>
-      <Brand ctx={ctx} size={16} slots={[ctx.slots[props.index] ?? ctx.slots[0]]} />
+      <Brand ctx={ctx} size={16} slots={[ctx.slots[props.index] ?? ctx.slots[0]]} iconOnly={tabsFull(ctx)} />
       {ctx.slots.length > 1 ? <Tabs ctx={ctx} index={props.index} /> : <Text font={11} foregroundStyle={ctx.th.t3} lineLimit={1}>{sub}</Text>}
       <Spacer minLength={4} />
       <SyncTap ctx={ctx} t={a.fetchedAt} stale={a.stale} />

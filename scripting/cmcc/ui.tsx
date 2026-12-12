@@ -286,13 +286,13 @@ export function Logo(props: { size: number; carrier: Carrier }) {
 }
 
 /** 图标 + 运营商名; 多个号混着几家、或还没有账号时用通用图标和「我的号码」 */
-export function Brand(props: { ctx: Ctx; size: number; slots: Slot[] }) {
+export function Brand(props: { ctx: Ctx; size: number; slots: Slot[]; iconOnly?: boolean }) {
   const kinds = [...new Set(props.slots.filter(s => s.tel).map(s => s.carrier))]
   const one = kinds.length === 1 ? kinds[0] : undefined
   return (
     <HStack spacing={props.size > 16 ? 5 : 6}>
       {one ? <Logo size={props.size} carrier={one} /> : <Image systemName="simcard.2.fill" font={props.size * 0.8} foregroundStyle={props.ctx.th.t2} />}
-      <Text font={12} fontWeight="semibold" foregroundStyle={props.ctx.th.t1} lineLimit={1} minScaleFactor={0.85}>{one ? CARRIER_NAME[one] : '我的号码'}</Text>
+      {props.iconOnly ? null : <Text font={12} fontWeight="semibold" foregroundStyle={props.ctx.th.t1} lineLimit={1} minScaleFactor={0.85}>{one ? CARRIER_NAME[one] : '我的号码'}</Text>}
     </HStack>
   )
 }
@@ -353,19 +353,24 @@ export function Section(props: { ctx: Ctx; title: string; right?: string }) {
   )
 }
 
-/** 号码标签: 多个号时一排胶囊, 点哪个切到哪个; 当前的反色 */
+/** 标签最多同时显示几个; 到这个数时标题行只留运营商图标, 间距也收窄 */
+const MAX_TABS = 4
+export const tabsFull = (ctx: Ctx) => ctx.slots.length >= MAX_TABS
+
+/** 号码标签: 多个号时一排胶囊, 点哪个切到哪个; 当前的反色. 超过 MAX_TABS 个时只显示当前号附近的 */
 export function Tabs(props: { ctx: Ctx; index: number }) {
   const { ctx } = props
   const { th } = ctx
+  const full = tabsFull(ctx)
+  const start = Math.max(0, Math.min(props.index - 1, ctx.slots.length - MAX_TABS))
   return (
-    <HStack spacing={5}>
-      {/* 号多时只显示当前号附近的 3 个, 免得挤出去 */}
-      {ctx.slots.map((s, i) => ({ s, i })).slice(Math.max(0, Math.min(props.index - 1, ctx.slots.length - 3)), Math.max(0, Math.min(props.index - 1, ctx.slots.length - 3)) + 3).map(({ s, i }) => {
+    <HStack spacing={full ? 4 : 5}>
+      {ctx.slots.map((s, i) => ({ s, i })).slice(start, start + MAX_TABS).map(({ s, i }) => {
         const on = i === props.index
         const pill = (
-          <Text font={11} fontWeight={on ? 'semibold' : 'regular'} foregroundStyle={on ? th.bg : th.t2} lineLimit={1}
-            padding={{ horizontal: 9, vertical: 3 }} background={<Capsule fill={on ? th.t1 : th.card} />}>
-            {s.name}
+          <Text font={11} fontWeight={on ? 'semibold' : 'regular'} foregroundStyle={on ? th.bg : th.t2} lineLimit={1} minScaleFactor={0.8}
+            padding={{ horizontal: full ? 7 : 9, vertical: 3 }} background={<Capsule fill={on ? th.t1 : th.card} />}>
+            {s.name.replace(/^尾号 /, '')}
           </Text>
         )
         return ctx.inApp || on ? pill : <Button intent={PageSetIntent({ page: i })} buttonStyle="plain">{pill}</Button>

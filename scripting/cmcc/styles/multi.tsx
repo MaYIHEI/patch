@@ -5,7 +5,7 @@ import { VStack, HStack, Text, Spacer, Image, Button, Rectangle } from 'scriptin
 import type { DynamicShapeStyle } from 'scripting'
 
 import {
-  Root, Header, Brand, SyncTap, Tabs, pageIndex, Num, Label, Cell, Stat, Bar, MeterLine, MeterStack, ErrorBox, errorText, metersOf, amount, totalText, balanceColor, balanceLabel, pointsText, netText, resetDays, RED, ORANGE, type Ctx, type Slot,
+  Root, Header, Brand, SyncTap, Tabs, tabsFull, pageIndex, Num, Label, Cell, Stat, Bar, MeterLine, MeterStack, ErrorBox, errorText, metersOf, amount, totalText, balanceColor, balanceLabel, pointsText, netText, resetDays, RED, ORANGE, type Ctx, type Slot,
 } from '../ui'
 import { PageIntent } from '../app_intents'
 import { NoData } from './basic'
@@ -124,7 +124,7 @@ export function PagerStyle(props: { ctx: Ctx }) {
   const a = s.account
   const top = (
     <HStack spacing={6}>
-      <Brand ctx={ctx} size={16} slots={[s]} />
+      <Brand ctx={ctx} size={16} slots={[s]} iconOnly={tabsFull(ctx)} />
       <Tabs ctx={ctx} index={i} />
       <Spacer minLength={4} />
       {slots.length > 1 ? <PageTap ctx={ctx} step={1} icon="chevron.right" /> : null}
