@@ -83,6 +83,23 @@ scripting://import_scripts?urls=%5B%22https%3A%2F%2Fwww.imarkr.com%2Fapi%2Fgithu
 
 ---
 
+## 🙏 致谢
+
+联通和电信的接口、参数与登录流程参考了以下社区项目，感谢作者的分享：
+
+**中国电信**
+
+- [margrop/telecom-phone-device-id-tools](https://github.com/margrop/telecom-phone-device-id-tools)（MIT）：新设备短信授权流程与加密参数。它又参考了 [yahooor/cn-carrier-monitor](https://github.com/yahooor/cn-carrier-monitor)（MIT）和 [hlhk2017/ChinaTelecomMonitor-Homeassistant-Integration](https://github.com/hlhk2017/ChinaTelecomMonitor-Homeassistant-Integration)（MIT）
+- [Cp0204/ChinaTelecomMonitor](https://github.com/Cp0204/ChinaTelecomMonitor)：服务密码登录与查询接口
+- [Wangsc1/chinatelecom](https://github.com/Wangsc1/chinatelecom)：Scripting 上的登录与查询思路
+
+**中国联通**
+
+- [shui1iao/egern-unicom](https://github.com/shui1iao/egern-unicom)：自动续期与多号码处理
+- [Timkeltis/ChinaUnicom-Scripting](https://github.com/Timkeltis/ChinaUnicom-Scripting)、[IBL3ND/module](https://github.com/IBL3ND/module)：Cookie 抓取与查询思路
+
+---
+
 ## 📝 维护记录
 
 | 日期 | 版本 | 变更 |
