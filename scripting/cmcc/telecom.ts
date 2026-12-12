@@ -9,8 +9,7 @@ import { fetch } from 'scripting'
 import { CmccError, type Account, type FlowPart } from './types'
 
 // Keychain: telecom.login.<手机号> = { password, device, token, provinceCode, cityCode }
-// device: 用户自己做过短信授权的「信任设备」ID (电信 2026 年起新设备密码登录报 3006).
-//   授权由用户本人完成 (电信下发的滑块 + 短信), 组件只负责带上这个 ID
+// device: 用户做过短信授权的「信任设备」ID, 没授权的新设备用密码登录会报 3006. 授权流程见 telecom_auth.tsx
 const KEYCHAIN_LOGIN = 'telecom.login.'
 
 const URL_LOGIN = 'https://appgologin.189.cn:9031/login/client/userLoginNormal'
@@ -92,7 +91,7 @@ async function query(tel: string, cred: Cred, code = 'qryImportantData', fields?
 async function login(tel: string, cred: Cred): Promise<Cred> {
   const ts = stamp().slice(0, 12) + '00'
   const device = cred.device
-  if (!device) throw new CmccError('auth', '电信登录失败: 缺设备 ID, 删掉这个号重新添加')
+  if (!device) throw new CmccError('auth', '电信登录失败: 这个号还没授权设备, 请重新添加')
   const res = await post(URL_LOGIN, {
     content: {
       fieldData: {
@@ -114,7 +113,7 @@ async function login(tel: string, cred: Cred): Promise<Cred> {
   const ok = r?.data?.loginSuccessResult
   if (r?.resultCode !== '0000' || !ok?.token) {
     const why = [r?.resultCode, r?.resultDesc].filter(Boolean).join(' ') || JSON.stringify(res).slice(0, 120)
-    if (r?.resultCode === '3006') throw new CmccError('auth', `电信登录失败: ${why} (设备 ID 没授权或已失效, 重新授权后删号再添加)`)
+    if (r?.resultCode === '3006') throw new CmccError('auth', `电信登录失败: ${why} (设备 ID 没授权或已失效, 请重新添加这个号)`)
     throw new CmccError('auth', `电信登录失败: ${why}`)
   }
   const next: Cred = { password: cred.password, device, token: String(ok.token), provinceCode: String(ok.provinceCode ?? ''), cityCode: String(ok.cityCode ?? '') }
@@ -122,10 +121,10 @@ async function login(tel: string, cred: Cred): Promise<Cred> {
   return next
 }
 
-async function post(url: string, body: unknown): Promise<any> {
+export async function post(url: string, body: unknown, headers: Record<string, string> = {}): Promise<any> {
   let res: Response
   try {
-    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify(body) })
+    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8', ...headers }, body: JSON.stringify(body) })
   } catch (e) {
     throw new CmccError('network', String(e))
   }
@@ -172,17 +171,17 @@ function num(v: unknown): number | undefined {
 }
 
 /** 电信接口里手机号和密码的简单变换: 每个字符编码 +2 */
-const shift = (s: string) => [...s].map(c => String.fromCharCode(c.charCodeAt(0) + 2)).join('')
+export const shift = (s: string) => [...s].map(c => String.fromCharCode(c.charCodeAt(0) + 2)).join('')
 
 /** 北京时间 yyyyMMddHHmmss */
-function stamp(): string {
+export function stamp(): string {
   const d = new Date(Date.now() + 8 * 3600e3)
   const p = (n: number) => String(n).padStart(2, '0')
   return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`
 }
 
 /** RSA PKCS#1 v1.5 公钥加密, 输出 base64 */
-function rsa(text: string): string {
+export function rsa(text: string): string {
   const msg = [...text].map(c => c.charCodeAt(0))
   if (msg.some(c => c > 0x7e)) throw new CmccError('schema', '服务密码只能是数字或英文字符')
   const k = 128
@@ -197,7 +196,10 @@ function rsa(text: string): string {
     m = (m * m) % RSA_N
     e >>= 1n
   }
-  const bytes = r.toString(16).padStart(k * 2, '0').match(/../g)!.map(h => parseInt(h, 16))
+  return base64(r.toString(16).padStart(k * 2, '0').match(/../g)!.map(h => parseInt(h, 16)))
+}
+
+export function base64(bytes: number[]): string {
   const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
   let out = ''
   for (let i = 0; i < bytes.length; i += 3) {

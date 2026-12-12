@@ -35,13 +35,14 @@ import {
 } from 'scripting'
 import type { Color } from 'scripting'
 
-import { importFromBoxJS, addTelecomAccount, telecomRaw, removeAccount, clearCache, listAccounts, setAccountOrder, feeRaw, CmccError } from './api'
+import { importFromBoxJS, telecomRaw, removeAccount, clearCache, listAccounts, setAccountOrder, feeRaw, CmccError } from './api'
 import { Page, Card, Stage, Grid, Block, Panel, NavTile, Group, ActionRow, InfoRow, PickerRow, Chip, SmallButton } from './kit'
 import { getData, setData, getLook, setLook, getDefaults, setDefault, getNames, setName, RECOMMENDED_BG, type Look, type Family, type DataPrefs } from './settings'
 import { metersOf, amount, starText, levelTag, pointsText, netText, errorText, hhmm, chunk, CARRIER_NAME, type Slot } from './ui'
 import { STYLES, MULTI, NEEDS_HIST, stylesFor, styleById, paramOf, renderStyle, type StyleDef } from './styles/index'
 import { loadSlots, sampleSlots, cachedSlots } from './slots'
 import { installUpdate } from './update'
+import { TelecomAuthPage } from './telecom_auth'
 
 declare const Safari: { openURL(url: string): Promise<boolean> }
 
@@ -490,25 +491,6 @@ function AccountsTab(props: Shared & { close: any }) {
     setBusy(false)
   }
 
-  async function doAddTelecom() {
-    const tel = (await Dialog.prompt({ title: '电信手机号', placeholder: '11 位手机号' }))?.trim()
-    if (!tel) return
-    const password = (await Dialog.prompt({ title: '服务密码', message: '电信营业厅服务密码, 只存在本机 Keychain。忘了可以在中国电信 App 里用短信重置', obscureText: true }))?.trim()
-    if (!password) return
-    const device = (await Dialog.prompt({ title: '设备 ID', message: '电信要求新设备先用短信授权。在电脑上用 margrop/telecom-phone-device-id-tools 给这个号授权 (滑块和短信都由你自己完成), 把页面上的 DeviceId 粘到这里' }))?.trim()
-    if (!device) return
-    setBusy(true)
-    setNote('登录中国电信...')
-    try {
-      await addTelecomAccount(tel, password, device)
-      setNote('已添加电信号')
-      await props.reload()
-    } catch (e) {
-      setNote(errorWords(e))
-    }
-    setBusy(false)
-  }
-
   function onMove(indices: number[], newOffset: number) {
     const moving = indices.map(i => props.slots[i])
     const next = props.slots.filter((_, i) => !indices.includes(i))
@@ -552,9 +534,9 @@ function AccountsTab(props: Shared & { close: any }) {
       </Section>
       <Section
         header={<Text>中国电信 (测试)</Text>}
-        footer={<Text>电信 App 不能抓包, 改用手机号 + 服务密码 + 已授权的设备 ID 登录, 不需要 Loon。登录失效时组件自动用密码重新登录。</Text>}
+        footer={<Text>不需要 Loon。第一次要拖滑块、收短信授权这台设备, 再输入服务密码; 登录失效时组件自动用密码重新登录。</Text>}
       >
-        <Button title="添加电信号" systemImage="plus.circle" disabled={busy} action={doAddTelecom} />
+        <NavigationLink destination={<TelecomAuthPage onAdded={props.reload} />}><Text foregroundStyle="systemBlue">添加电信号</Text></NavigationLink>
       </Section>
     </List>
   )
@@ -565,6 +547,8 @@ function AccountDetail(props: { slot: Slot; reload: (force?: boolean) => Promise
   const { slot } = props
   const a = slot.account
   const [raw, setRaw] = useState('')
+  const [rawReady, setRawReady] = useState(false)
+  const [copied, setCopied] = useState(false)
 
   async function rename() {
     const name = await Dialog.prompt({ title: '备注', message: '小组件和账号页显示这个名字; 留空恢复显示尾号', defaultValue: getNames()[slot.tel] ?? '', placeholder: '主号' })
@@ -576,11 +560,19 @@ function AccountDetail(props: { slot: Slot; reload: (force?: boolean) => Promise
 
   async function diag() {
     setRaw('查询中...')
+    setRawReady(false)
+    setCopied(false)
     try {
       setRaw(await (slot.carrier === 'telecom' ? telecomRaw(slot.tel) : feeRaw(slot.tel)))
+      setRawReady(true)
     } catch (e) {
       setRaw(errorWords(e))
     }
+  }
+
+  async function copyRaw() {
+    await Pasteboard.setString(raw.split(slot.tel).join('[手机号]'))
+    setCopied(true)
   }
 
   return (
@@ -605,8 +597,9 @@ function AccountDetail(props: { slot: Slot; reload: (force?: boolean) => Promise
         <ActionRow icon="pencil" title="备注" value={getNames()[slot.tel] || '未设置'} action={rename} />
       </Group>
       {slot.carrier !== 'unicom' ? (
-        <Group title="诊断" note={raw || (slot.carrier === 'telecom' ? '列出电信接口返回的全部字段, 用来找积分、网龄这类还没显示的数据; 截图前遮住姓名等个人信息。' : '查看话费接口的原始返回 (只有金额字段), 余额显示不对时截图给开发者。')}>
+        <Group title="诊断" note={raw || (slot.carrier === 'telecom' ? '列出电信接口返回的全部字段, 用来找积分、网龄这类还没显示的数据; 复制时自动去掉本机号码, 发给别人前再删掉姓名等个人信息。' : '查看话费接口的原始返回 (只有金额字段), 余额显示不对时截图给开发者。')}>
           <ActionRow icon="ladybug" title={slot.carrier === 'telecom' ? '接口原始字段' : '话费原始数据'} action={diag} />
+          {rawReady ? <ActionRow icon="doc.on.doc" title="一键复制" value={copied ? '已复制' : undefined} action={copyRaw} /> : null}
         </Group>
       ) : null}
     </Page>
