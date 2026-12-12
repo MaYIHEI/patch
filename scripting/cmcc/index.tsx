@@ -647,10 +647,25 @@ function SettingsTab(props: Shared & { close: any }) {
     await props.reload()
   }
 
+  // 0 = 自定义; 当前值不在预设里时也列出来
+  const presets = [60, 120, 240]
+  const refreshOptions: [number, string][] = [
+    ...[...new Set([...presets, prefs.refresh])].sort((a, b) => a - b).map((m): [number, string] => [m, m % 60 ? `${m} 分钟` : `${m / 60} 小时`]),
+    [0, '自定义...'],
+  ]
+
+  async function customRefresh() {
+    const text = await Dialog.prompt({ title: '刷新间隔 (分钟)', message: '15 到 1440 的整数。间隔太短系统也不会照做, 查得太勤还可能触发运营商的安全验证', defaultValue: String(prefs.refresh), keyboardType: 'numberPad' })
+    const m = Number(text)
+    if (text && Number.isInteger(m) && m >= 15 && m <= 1440) return update({ refresh: m })
+    setPrefsState({ ...prefs })   // 取消或填错: 选择器回到原来的值
+    if (text) await Dialog.alert({ title: '没有修改', message: '请填 15 到 1440 的整数' })
+  }
+
   return (
     <Page title="设置" large bar={{ cancellationAction: props.close }}>
       <Group title="数据" note="小组件按这个间隔请系统刷新, 实际由系统决定; 想马上看, 到小组件页点「立即刷新」, 或点小组件右上角的时间。">
-        <PickerRow icon="clock" title="刷新间隔" value={prefs.refresh} options={[[60, '1 小时'], [120, '2 小时'], [240, '4 小时']]} onChanged={v => update({ refresh: v as DataPrefs['refresh'] })} />
+        <PickerRow icon="clock" title="刷新间隔" value={prefs.refresh} options={refreshOptions} onChanged={v => (v ? update({ refresh: v }) : customRefresh())} />
         <HStack spacing={14} padding={{ horizontal: 14, vertical: 11 }} frame={{ maxWidth: 'infinity', minHeight: 48 }}>
           <Chip icon="shippingbox" />
           <Text font={16} foregroundStyle="label">BoxJS 域名</Text>

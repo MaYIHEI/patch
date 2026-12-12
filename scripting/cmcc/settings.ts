@@ -19,7 +19,8 @@ const write = (key: string, v: unknown) => AppStorage.set(key, JSON.stringify(v)
 // ────────────────────────────────────────────────────────────
 // 数据: BoxJS 域名 + 刷新间隔
 // ────────────────────────────────────────────────────────────
-export type DataPrefs = { host: string; refresh: 60 | 120 | 240 }
+/** refresh: 分钟 */
+export type DataPrefs = { host: string; refresh: number }
 const DATA_KEY = 'cmcc.data'
 export const getData = () => read<DataPrefs>(DATA_KEY, { host: 'boxjs.com', refresh: 120 })
 export const setData = (p: DataPrefs) => write(DATA_KEY, { ...p, host: p.host.trim() || 'boxjs.com' })
