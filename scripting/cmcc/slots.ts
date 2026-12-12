@@ -7,11 +7,11 @@ import { getNames } from './settings'
 import { MULTI, type AccountRef, type StyleDef } from './styles/index'
 import type { Slot } from './ui'
 
-/** 单号样式取参数里第一个号 (没写取第一个导入的号); 多号样式取参数里的号, 没写取全部 */
-export async function loadSlots(style: StyleDef, refs: AccountRef[]): Promise<Slot[]> {
+/** 单号样式取参数里第一个号 (没写取第一个导入的号); 多号样式取参数里的号, 没写取全部. limit 见 loadAccount */
+export async function loadSlots(style: StyleDef, refs: AccountRef[], limit?: number): Promise<Slot[]> {
   const tels = listAccounts()
   const names = getNames()
-  if (!tels.length) return [{ name: '中国移动', tel: '', carrier: 'cmcc', error: new CmccError('no_cred', '未导入登录凭证') }]
+  if (!tels.length) return [{ name: '三网组件', tel: '', carrier: 'cmcc', error: new CmccError('no_cred', '未导入登录凭证') }]
   const multi = MULTI.includes(style.id)
   const want: AccountRef[] = multi
     ? (refs.length ? refs : tels.map(t => ({ tail: t })))
@@ -22,7 +22,7 @@ export async function loadSlots(style: StyleDef, refs: AccountRef[]): Promise<Sl
     const name = r.name ?? names[tel] ?? `尾号 ${(tel || r.tail).slice(-4)}`
     const carrier = carrierOf(tel)
     try {
-      return { name, tel, carrier, account: await loadAccount(r.tail), hist: tel ? histOf(tel) : undefined }
+      return { name, tel, carrier, account: await loadAccount(r.tail, limit), hist: tel ? histOf(tel) : undefined }
     } catch (e) {
       return { name, tel, carrier, error: e as Error }
     }

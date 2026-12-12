@@ -158,16 +158,30 @@ export const balanceLabel = (a: Account) => (a.balance < 0 ? '已欠费 · 元' 
 /** 移动「3星」, 联通「铂金会员」; 都没有时为空 */
 export const levelTag = (a: Account) => a.user?.member ?? (a.user?.starLevel ? `${a.user.starLevel}星` : '')
 export const starText = (a: Account) => levelTag(a) || '-'
-/** 格子里的等级: 联通标签写「会员」, 值去掉「会员」二字 */
-export const levelCell = (a: Account): [string, string] =>
-  a.user?.member ? ['会员', a.user.member.replace(/会员$/, '').replace(/^联通/, '')] : ['星级', starText(a)]
-/** 星级分和网龄; 联通没有星级分, 换成归属地 */
-export function infoStats(a: Account): [string, string][] {
+/** 离下个月 1 号还有几天 */
+export const resetDays = () => Math.ceil((month().reset - Date.now()) / 86_400_000)
+const planCell = (a: Account): [string, string][] => (a.user?.brand ? [['套餐', a.user.brand]] : [])
+/** 等级: 移动「星级 3星」, 联通「会员 铂金」; 电信没有, 换成套餐名, 再没有就换重置天数 */
+export function levelCell(a: Account): [string, string] {
+  if (a.user?.member) return ['会员', a.user.member.replace(/会员$/, '').replace(/^联通/, '')]
+  if (a.user?.starLevel) return ['星级', levelTag(a)]
+  return planCell(a)[0] ?? ['流量重置', `${resetDays()}天后`]
+}
+/**
+ * 账户信息格: 各家给的数据不一样, 按优先级只取有值的, 调用处平分宽度, 不留空格子
+ * 积分 → 等级 → 归属 (没有星级分时) / 星级分 → 网龄; 不够 min 格时依次补套餐名、重置天数
+ */
+export function infoCells(a: Account, min = 3): [string, string][] {
   const u = a.user
-  const first: [string, string] = u?.starScore === undefined && u?.channel
-    ? ['归属', u.channel.replace(/(移动|联通)$/, '')]
-    : ['星级分', u?.starScore !== undefined ? String(u.starScore) : '-']
-  return [first, ['网龄', netText(a)]]
+  const out: [string, string][] = []
+  if (a.points !== undefined) out.push(['积分', pointsText(a)])
+  if (levelTag(a)) out.push(levelCell(a))
+  if (u?.starScore !== undefined) out.push(['星级分', String(u.starScore)])
+  else if (u?.channel) out.push(['归属', u.channel.replace(/(移动|联通)$/, '')])
+  if (u?.netYears !== undefined) out.push(['网龄', netText(a)])
+  if (out.length < min) out.push(...planCell(a))
+  if (out.length < min) out.push(['流量重置', `${resetDays()}天后`])
+  return out
 }
 export const pointsText = (a: Account) => (a.points !== undefined ? String(a.points) : '-')
 export const netText = (a: Account) => (a.user?.netYears !== undefined ? `${a.user.netYears.toFixed(1)}年` : '-')
@@ -271,9 +285,9 @@ export function Logo(props: { size: number; carrier: Carrier }) {
   return <Image imageUrl={url} resizable frame={{ width: props.size, height: props.size }} clipShape={{ type: 'rect', cornerRadius: props.size * 0.27 }} />
 }
 
-/** 图标 + 运营商名; 多个号混着两家时用通用图标和「我的号码」 */
+/** 图标 + 运营商名; 多个号混着几家、或还没有账号时用通用图标和「我的号码」 */
 export function Brand(props: { ctx: Ctx; size: number; slots: Slot[] }) {
-  const kinds = [...new Set(props.slots.map(s => s.carrier))]
+  const kinds = [...new Set(props.slots.filter(s => s.tel).map(s => s.carrier))]
   const one = kinds.length === 1 ? kinds[0] : undefined
   return (
     <HStack spacing={props.size > 16 ? 5 : 6}>
@@ -494,7 +508,7 @@ export function errorText(err: Error | undefined | null, carrier: Carrier = 'cmc
     if (err.kind === 'no_cred') {
       return err.message.startsWith('没有尾号')
         ? { title: '找不到账号', hint: `${err.message}, 检查小组件参数` }
-        : { title: '未配置', hint: '打开 Scripting → 运行 cmcc 导入凭证' }
+        : { title: '未配置', hint: '打开 Scripting → 运行「三网组件」添加账号' }
     }
     if (err.kind === 'auth') return { title: '凭证失效', hint: carrier === 'telecom' ? '服务密码可能改过, 到 Scripting 删掉这个号重新添加' : `划掉${CARRIER_NAME[carrier]} App 重开, 再到 Scripting 导入` }
     if (err.kind === 'risk') return { title: '需要验证', hint: '打开中国移动 App 完成安全验证后再刷新' }

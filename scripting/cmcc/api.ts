@@ -55,8 +55,11 @@ export { telecomRaw } from './telecom'
 // ────────────────────────────────────────────────────────────
 // 主入口
 // ────────────────────────────────────────────────────────────
-/** selector: 手机号或尾号; 空则取第一个账号 */
-export async function loadAccount(selector?: string): Promise<Account> {
+/**
+ * selector: 手机号或尾号; 空则取第一个账号
+ * limit: 最多等几毫秒. 小组件约 15 秒没画面会被系统判超时, 到时间就先用缓存; App 里不限
+ */
+export async function loadAccount(selector?: string, limit?: number): Promise<Account> {
   const tels = listAccounts()
   if (tels.length === 0) throw new CmccError('no_cred', '未导入登录凭证')
   const want = selector?.trim()
@@ -67,15 +70,19 @@ export async function loadAccount(selector?: string): Promise<Account> {
   if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return { ...cached, stale: false }
 
   try {
-    const account = isTelecom(tel) ? await loadTelecom(tel) : isUnicom(tel) ? await loadUnicom(tel) : await loadCmcc(tel)
-    writeCache(tel, account)
-    record(tel, account)
-    return account
+    const job = (isTelecom(tel) ? loadTelecom(tel) : isUnicom(tel) ? loadUnicom(tel) : loadCmcc(tel)).then(account => {
+      writeCache(tel, account)
+      record(tel, account)
+      return account
+    })
+    return await (limit ? Promise.race([job, timeout(limit)]) : job)
   } catch (err) {
     if (cached && Date.now() - cached.fetchedAt < STALE_OK_MS) return { ...cached, stale: true }
     throw err
   }
 }
+
+const timeout = (ms: number) => new Promise<never>((_, no) => setTimeout(() => no(new CmccError('network', '查询超时')), ms))
 
 /** 按导入的凭证认运营商 */
 export const carrierOf = (tel: string): Carrier => (isTelecom(tel) ? 'telecom' : isUnicom(tel) ? 'unicom' : 'cmcc')

@@ -6,7 +6,7 @@ import { VStack, HStack, Text, Spacer } from 'scripting'
 import type { DynamicShapeStyle } from 'scripting'
 
 import {
-  Root, Header, Brand, SyncTap, Section, Tabs, Num, Label, Cell, Bar, ErrorBox, errorText, pageIndex, metersOf, amount, totalText, month, forecast, md, levelTag, levelCell, infoStats, pointsText,
+  Root, Header, Brand, SyncTap, Section, Tabs, Num, Label, Cell, Bar, ErrorBox, errorText, pageIndex, metersOf, amount, totalText, month, forecast, md, levelTag, infoCells, resetDays, pointsText,
   balanceColor, balanceLabel, RED, type Ctx, type Meter, type Slot,
 } from '../ui'
 import type { Account } from '../api'
@@ -14,7 +14,6 @@ import { NoData } from './basic'
 import { DailyBars } from './forecast'
 
 const dyn = (x: any) => x as DynamicShapeStyle
-const resetDays = () => Math.ceil((month().reset - Date.now()) / 86_400_000)
 const feeText = (a: Account) => (a.monthFee !== undefined ? `¥${a.monthFee.toFixed(2)}` : '-')
 
 /** 预测的一句短话: 几号用完 (红) / 够到月底 / 每天可用多少 */
@@ -87,7 +86,7 @@ function Chart(props: { ctx: Ctx; slot: Slot; m?: Meter; height: number }) {
 /** 账户信息压成一行 */
 function AccountStrip(props: { ctx: Ctx; a: Account }) {
   const { ctx, a } = props
-  const items = [['积分', pointsText(a)], levelCell(a), ...infoStats(a)].filter(([, v]) => v !== '-')
+  const items = infoCells(a, 2)   // 大号上面已经写了几天重置, 有两项就不再补
   return (
     <HStack spacing={0}>
       {items.map(([l, v], i) => [

@@ -6,7 +6,7 @@ import { VStack, HStack, ZStack, Text, Spacer, Gauge, AccessoryWidgetBackground,
 import { formatFlow, type Account } from '../api'
 import {
   Root, Header, SyncTap, Brand, CARRIER_NAME, carrierOf, Num, Label, Balance, Cell, Stat, Bar, MeterStack, ErrorBox, LockPreview, lockFg, primary, metersOf, amount, totalText,
-  levelTag, levelCell, infoStats, pointsText, balanceColor, balanceLabel, RED, type Ctx, type Meter,
+  levelTag, levelCell, infoCells, pointsText, balanceColor, balanceLabel, RED, type Ctx, type Meter,
 } from '../ui'
 
 /** 没有数据时整张显示错误 */
@@ -85,7 +85,7 @@ export function AdaptiveStyle(props: { ctx: Ctx }) {
         <MeterCard ctx={ctx} m={ms[0]} detail />,
         <HStack spacing={6} frame={{ maxHeight: 'infinity' }}>
           <Stat ctx={ctx} label="积分" value={pointsText(a)} size={17} fill />
-          <Stat ctx={ctx} label={a.user?.brand ?? levelCell(a)[0]} value={levelCell(a)[1]} size={17} fill />
+          <Stat ctx={ctx} label={levelTag(a) && a.user?.brand ? a.user.brand : levelCell(a)[0]} value={levelCell(a)[1]} size={17} fill />
         </HStack>,
       ]
     } else if (ms.length === 2) {
@@ -118,7 +118,7 @@ export function AdaptiveStyle(props: { ctx: Ctx }) {
     )
   }
   const u = a.user
-  const stats = ([levelCell(a), ['积分', pointsText(a)], ...infoStats(a)] as [string, string][]).filter(([, v]) => v !== '-')
+  const stats = infoCells(a)
   return (
     <Root ctx={ctx} spacing={14}>
       <Header ctx={ctx} sub={[u?.channel?.replace(/(移动|联通)$/, ''), u?.brand].filter(Boolean).join(' · ')} />

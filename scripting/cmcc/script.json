@@ -1,7 +1,7 @@
 {
   "name": "CMCC",
-  "version": "2.5.2",
-  "description": "China Mobile / Unicom balance & data widget",
+  "version": "2.5.3",
+  "description": "China Mobile / Unicom / Telecom balance & data widget",
   "author": {
     "name": "MaYIHEI",
     "email": "MaYIHEI@github.com",
@@ -16,11 +16,11 @@
   "iconImage": null,
   "intentInputTypes": [],
   "localizedNames": {
-    "en": "CMCC",
-    "zh": "中国移动"
+    "en": "China Carriers",
+    "zh": "三网组件"
   },
   "localizedDescriptions": {
-    "en": "Shows China Mobile balance and data usage on your home screen.",
-    "zh": "在桌面显示中国移动话费余额和流量剩余。"
+    "en": "Shows China Mobile, Unicom and Telecom balance and data usage on your home screen.",
+    "zh": "在桌面显示中国移动、联通、电信的话费余额和流量剩余。"
   }
 }

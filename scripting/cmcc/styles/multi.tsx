@@ -5,7 +5,7 @@ import { VStack, HStack, Text, Spacer, Image, Button, Rectangle } from 'scriptin
 import type { DynamicShapeStyle } from 'scripting'
 
 import {
-  Root, Header, Brand, SyncTap, Tabs, pageIndex, Num, Label, Cell, Stat, Bar, MeterLine, MeterStack, ErrorBox, errorText, metersOf, amount, totalText, balanceColor, balanceLabel, pointsText, infoStats, RED, ORANGE, type Ctx, type Slot,
+  Root, Header, Brand, SyncTap, Tabs, pageIndex, Num, Label, Cell, Stat, Bar, MeterLine, MeterStack, ErrorBox, errorText, metersOf, amount, totalText, balanceColor, balanceLabel, pointsText, netText, resetDays, RED, ORANGE, type Ctx, type Slot,
 } from '../ui'
 import { PageIntent } from '../app_intents'
 import { NoData } from './basic'
@@ -134,6 +134,11 @@ export function PagerStyle(props: { ctx: Ctx }) {
   if (!a) return <Root ctx={ctx}>{top}<SlotError ctx={ctx} slot={s} /></Root>
   const ms = metersOf(a)
   const big = ctx.size === 'l'
+  const cells: [string, string][] = [
+    ['积分', pointsText(a)],
+    ...(a.user?.brand ? [[s.carrier === 'cmcc' ? '品牌' : '套餐', a.user.brand] as [string, string]] : []),
+    a.user?.netYears !== undefined ? ['网龄', netText(a)] : ['流量重置', `${resetDays()}天后`],
+  ]
   return (
     <Root ctx={ctx} spacing={big ? 12 : 8}>
       {top}
@@ -154,9 +159,7 @@ export function PagerStyle(props: { ctx: Ctx }) {
       {big ? <Spacer /> : null}
       {big ? (
         <HStack spacing={6}>
-          <Stat ctx={ctx} label="积分" value={pointsText(a)} size={13} />
-          <Stat ctx={ctx} label={s.carrier === 'cmcc' ? '品牌' : '套餐'} value={a.user?.brand ?? '-'} size={13} />
-          <Stat ctx={ctx} label={infoStats(a).at(-1)![0]} value={infoStats(a).at(-1)![1]} size={13} />
+          {cells.map(([l, v]) => <Stat ctx={ctx} label={l} value={v} size={13} />)}
         </HStack>
       ) : null}
     </Root>

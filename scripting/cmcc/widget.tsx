@@ -14,7 +14,7 @@ async function main() {
   const family = Widget.family as Family
   const { style: name, accounts } = parseParam(Widget.parameter)
   const style = resolveStyle(name, family, accounts.length)
-  const slots = await loadSlots(style, accounts)
+  const slots = await loadSlots(style, accounts, 10_000)
   Widget.present(
     renderStyle(style, family, { inApp: false, slots, look: getLook(), page: readPage() }),
     { policy: 'after', date: new Date(Date.now() + getData().refresh * 60_000) },

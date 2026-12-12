@@ -220,7 +220,7 @@ function WidgetTab(props: { shared: Shared; close: any; onChanged: () => void; t
           <NavTile icon="square.grid.2x2" title="换个样式" value={`共 ${STYLES.length} 种`} destination={<StyleLibrary {...shared} start={family.startsWith('accessory') ? 'lock' : family as SizeTab} onChanged={props.onChanged} />} />
           <NavTile icon="paintpalette" title="外观" value={look.mode === 'plain' ? '素净' : look.bgType === 'image' ? '自定义图片' : '自定义纯色'} destination={<AppearancePage {...shared} onChanged={props.onChanged} />} />
         </Grid>
-        <Text font={12} foregroundStyle="secondaryLabel" padding={{ horizontal: 20 }}>加到桌面: 长按桌面空白处 → + → 搜 Scripting → 选 cmcc; 长按小组件 → 编辑小组件 → 参数里填「样式名 尾号」。</Text>
+        <Text font={12} foregroundStyle="secondaryLabel" padding={{ horizontal: 20 }}>加到桌面: 长按桌面空白处 → + → 搜 Scripting → 选「三网组件」; 长按小组件 → 编辑小组件 → 参数里填「样式名 尾号」。</Text>
       </VStack>
     </Page>
   )
@@ -312,7 +312,7 @@ function StyleDetail(props: { style: StyleDef; family: Family; slots: Slot[]; re
         </Button>
       </Block>
       <Block note={note || (lock
-        ? `锁屏: 长按锁屏 → 自定 → 添加小组件 → Scripting → cmcc, 参数填「${param}」。不填用默认样式。`
+        ? `锁屏: 长按锁屏 → 自定 → 添加小组件 → Scripting → 三网组件, 参数填「${param}」。不填用默认样式。`
         : `桌面: 长按小组件 → 编辑小组件 → 参数里粘贴「${param}」, 后面可加尾号选号 (如「${style.name} 1234」)。不填用这个尺寸的默认样式。`)} />
     </Page>
   )
@@ -633,7 +633,7 @@ function SettingsTab(props: Shared & { close: any }) {
       setUpdateText('更新中...')
       await installUpdate(PACKAGE_URL)
       Widget.reloadAll()
-      await Dialog.alert({ title: `已更新到 ${remote}`, message: '点确定退出, 重新打开 cmcc 生效' })
+      await Dialog.alert({ title: `已更新到 ${remote}`, message: '点确定退出, 重新打开三网组件生效' })
       Script.exit()
     } catch (e) {
       setUpdateText(`失败: ${(e as Error).message}`.slice(0, 24))
