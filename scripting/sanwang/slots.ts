@@ -4,6 +4,7 @@
 import { loadAccount, listAccounts, readCache, carrierOf, CmccError } from './api'
 import { histOf } from './history'
 import { getNames } from './settings'
+import { publishHome } from './home'
 import { MULTI, type AccountRef, type StyleDef } from './styles/index'
 import type { Slot } from './ui'
 
@@ -16,7 +17,7 @@ export async function loadSlots(style: StyleDef, refs: AccountRef[], limit?: num
   const want: AccountRef[] = multi
     ? (refs.length ? refs : tels.map(t => ({ tail: t })))
     : [refs[0] ?? { tail: tels[0] }]
-  return Promise.all(want.map(async (r): Promise<Slot> => {
+  const slots = await Promise.all(want.map(async (r): Promise<Slot> => {
     const tel = tels.find(t => t.endsWith(r.tail)) ?? ''
     // 参数里写的备注优先, 其次设置页的备注
     const name = r.name ?? names[tel] ?? `尾号 ${(tel || r.tail).slice(-4)}`
@@ -27,6 +28,12 @@ export async function loadSlots(style: StyleDef, refs: AccountRef[], limit?: num
       return { name, tel, carrier, error: e as Error }
     }
   }))
+  try {
+    publishHome(slots.map(s => s.tel))
+  } catch (e) {
+    console.log('[home card]', (e as Error).message)   // 首页摘要写不进去时, 小组件照常显示
+  }
+  return slots
 }
 
 /** 打开 App 时先显示上次的查询结果, 联网回来再刷新, 免得账号页先空几秒 */

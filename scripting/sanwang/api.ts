@@ -55,6 +55,9 @@ export { telecomRaw } from './telecom'
 // ────────────────────────────────────────────────────────────
 // 主入口
 // ────────────────────────────────────────────────────────────
+/** 每个号最近一次查询的错误, 查成功或缓存还新时没有; 用旧缓存顶上时原因也在这里 */
+export const lastError = new Map<string, Error>()
+
 /**
  * selector: 手机号或尾号; 空则取第一个账号
  * limit: 最多等几毫秒. 小组件约 15 秒没画面会被系统判超时, 到时间就先用缓存; App 里不限
@@ -66,6 +69,7 @@ export async function loadAccount(selector?: string, limit?: number): Promise<Ac
   const tel = want ? tels.find(t => t.endsWith(want)) : tels[0]
   if (!tel) throw new CmccError('no_cred', `没有尾号 ${want} 的账号`)
 
+  lastError.delete(tel)
   const cached = readCache(tel)
   if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return { ...cached, stale: false }
 
@@ -77,6 +81,7 @@ export async function loadAccount(selector?: string, limit?: number): Promise<Ac
     })
     return await (limit ? Promise.race([job, timeout(limit)]) : job)
   } catch (err) {
+    lastError.set(tel, err as Error)
     if (cached && Date.now() - cached.fetchedAt < STALE_OK_MS) return { ...cached, stale: true }
     throw err
   }

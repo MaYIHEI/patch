@@ -41,6 +41,7 @@ import { getData, setData, getLook, setLook, getDefaults, setDefault, getNames, 
 import { metersOf, amount, starText, levelTag, pointsText, netText, errorText, hhmm, chunk, CARRIER_NAME, type Slot } from './ui'
 import { STYLES, MULTI, NEEDS_HIST, stylesFor, styleById, paramOf, renderStyle, type StyleDef } from './styles/index'
 import { loadSlots, sampleSlots, cachedSlots } from './slots'
+import { publishHome } from './home'
 import { installUpdate } from './update'
 import { TelecomAuthPage } from './telecom_auth'
 
@@ -497,6 +498,7 @@ function AccountsTab(props: Shared & { close: any }) {
     next.splice(newOffset, 0, ...moving)
     props.setSlots(next)
     setAccountOrder(next.map(s => s.tel))
+    publishHome()
     Widget.reloadAll()
   }
 
@@ -504,6 +506,7 @@ function AccountsTab(props: Shared & { close: any }) {
     const gone = indices.map(i => props.slots[i].tel)
     props.setSlots(props.slots.filter((_, i) => !indices.includes(i)))
     for (const tel of gone) await removeAccount(tel)
+    publishHome()
     Widget.reloadAll()
   }
 
@@ -644,6 +647,7 @@ function SettingsTab(props: Shared & { close: any }) {
     const ok = await Dialog.confirm({ title: '清除全部账号?', message: '会删除 Keychain 里所有号的登录凭证和本机历史', cancelLabel: '取消', confirmLabel: '清除' })
     if (!ok) return
     for (const t of listAccounts()) await removeAccount(t)
+    publishHome()
     await props.reload()
   }
 
