@@ -26,9 +26,6 @@ type Item = {
   note?: string; level?: 'warn' | 'bad'; err?: string
 }
 
-/** 首页编号 → 手机号 */
-export const telOfId = (id: string) => Object.entries(AppStorage.get<Record<string, string>>(IDS_KEY) ?? {}).find(([, v]) => v === id)?.[0]
-
 /** queried: 这次查过的号, 只有它们的错误状态按这次更新 */
 export function publishHome(queried: string[] = []): void {
   const tels = listAccounts()
@@ -51,7 +48,7 @@ export function publishHome(queried: string[] = []): void {
     const err = queried.includes(tel) ? error && errorText(error, carrier).title : oldErr
     return { ...data, id: ids[tel], name: name ?? `尾号 ${tail}`, tag: name ? `${brand} ·${tail}` : brand, ...(err ? { err } : {}) }
   })
-  AppStorage.set(KEY, { v: 1, script: Script.name, t: Date.now(), pic: 1, items }, SHARED)
+  AppStorage.set(KEY, { v: 1, script: Script.name, t: Date.now(), items }, SHARED)
 }
 
 function summary(tel: string, a: Account) {

@@ -42,7 +42,6 @@ import { metersOf, amount, starText, levelTag, pointsText, netText, errorText, h
 import { STYLES, MULTI, NEEDS_HIST, stylesFor, styleById, paramOf, renderStyle, type StyleDef } from './styles/index'
 import { loadSlots, sampleSlots, cachedSlots } from './slots'
 import { publishHome } from './home'
-import { drawHome } from './home_draw'
 import { installUpdate } from './update'
 import { TelecomAuthPage } from './telecom_auth'
 
@@ -55,12 +54,6 @@ const HOMEPAGE = 'https://github.com/MaYIHEI/patch/tree/main/scripting/sanwang'
 const BG_PATH = () => Path.join(FileManager.appGroupDocumentsDirectory, 'cmcc', 'background.jpg')
 
 async function main() {
-  // 首页看板来要小组件原图: 画完就退出, 不开界面
-  const home = Script.queryParameters?.home
-  if (home) {
-    Script.exit(await drawHome(home).catch(e => ({ err: String(e?.message ?? e) })))
-    return
-  }
   await Navigation.present({ element: <Home />, modalPresentationStyle: 'fullScreen', swipeBackBehavior: 'dismiss' })
   Script.exit()
 }
