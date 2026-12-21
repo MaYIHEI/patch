@@ -285,9 +285,13 @@ export const CARRIER_NAME: Record<Carrier, string> = { cmcc: '中国移动', uni
 /** 单号样式显示的号是哪家: 第一个有数据的号, 都没数据取第一个号 */
 export const carrierOf = (ctx: Ctx): Carrier => (primary(ctx) ?? ctx.slots[0])?.carrier ?? 'cmcc'
 
+/** 画成图片时用的图标: 网络图标来不及加载, 由 home_draw 先放进来 */
+export const logoImages: Record<string, UIImage> = {}
+
 export function Logo(props: { size: number; carrier: Carrier }) {
   const url = `https://raw.githubusercontent.com/MaYIHEI/pin/refs/heads/main/app/${props.carrier}.png`
-  return <Image imageUrl={url} resizable frame={{ width: props.size, height: props.size }} clipShape={{ type: 'rect', cornerRadius: props.size * 0.27 }} />
+  const ready = logoImages[props.carrier]
+  return <Image {...(ready ? { image: ready } : { imageUrl: url })} resizable frame={{ width: props.size, height: props.size }} clipShape={{ type: 'rect', cornerRadius: props.size * 0.27 }} />
 }
 
 /** 图标 + 运营商名; 多个号混着几家、或还没有账号时用通用图标和「我的号码」 */
