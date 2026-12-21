@@ -2,6 +2,8 @@
 // 话费流量摘要: 写进共享 Storage 给首页看板显示, 格式 home.card v1
 // 共享区所有脚本都能读, 只写摘要: 不写完整手机号、Cookie、token、密码
 
+import { Script } from 'scripting'
+
 import { listAccounts, readCache, carrierOf, lastError, type Account } from './api'
 import { histOf } from './history'
 import { getNames } from './settings'
