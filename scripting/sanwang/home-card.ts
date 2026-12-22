@@ -55,9 +55,12 @@ export type Card = {
   title: string                      // 话费流量
   icon: string                       // SF Symbol 名
   color: CardColor
+  look?: CardLook                    // 推荐样式, 添加时默认停在它上面, 用户可以换. 要有对应的数据: ring bars 要 quotas, trend 要 series 或 daily
   refresh?: number                   // 超过多少分钟首页可以在后台叫你的脚本重查, 最少 15. 先做好 home=refresh 再写
   items: CardItem[]                  // 没有账号时写空数组
 }
+export const CARD_LOOKS = ['number', 'ring', 'bars', 'trend', 'list', 'text'] as const
+export type CardLook = typeof CARD_LOOKS[number]
 export const CARD_COLORS = ['systemRed', 'systemOrange', 'systemYellow', 'systemGreen', 'systemMint', 'systemTeal', 'systemCyan', 'systemBlue', 'systemIndigo', 'systemPurple', 'systemPink', 'systemBrown', 'systemGray'] as const
 export type CardColor = typeof CARD_COLORS[number]
 
@@ -77,6 +80,7 @@ export function checkCard(c: Card): string[] {
   need(c.title, '缺 title')
   need(c.icon, '缺 icon')
   need(CARD_COLORS.includes(c.color), `color 只能是: ${CARD_COLORS.join(' ')}`)
+  need(c.look === undefined || CARD_LOOKS.includes(c.look), `look 只能是: ${CARD_LOOKS.join(' ')}`)
   need(c.refresh === undefined || (isNum(c.refresh) && c.refresh >= 15), 'refresh 最少 15 分钟')
   need(Array.isArray(c.items), 'items 要是数组')
   if (!Array.isArray(c.items)) return bad
