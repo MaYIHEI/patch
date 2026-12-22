@@ -1,5 +1,6 @@
 // sanwang / home.ts
 // 话费流量摘要: 写进共享 Storage 给首页看板显示, 格式 home.card v1
+// 有备注的号只写备注, 没备注的才写尾号
 // 共享区所有脚本都能读, 只写摘要: 不写完整手机号、Cookie、token、密码
 
 import { Script } from 'scripting'
@@ -47,7 +48,7 @@ export function publishHome(queried: string[] = []): void {
     const { err: oldErr, ...data } = a ? { ...summary(tel, a), err: old?.t === a.fetchedAt ? old.err : undefined } : old ?? { err: undefined }
     const error = lastError.get(tel)
     const err = queried.includes(tel) ? error && errorText(error, carrier).title : oldErr
-    return { ...data, id: ids[tel], name: name ?? `尾号 ${tail}`, tag: name ? `${brand} ·${tail}` : brand, ...(err ? { err } : {}) }
+    return { ...data, id: ids[tel], name: name ?? `尾号 ${tail}`, tag: brand, ...(err ? { err } : {}) }
   })
   AppStorage.set(KEY, { v: 1, script: Script.name, t: Date.now(), refresh: getData().refresh, items }, SHARED)
 }
