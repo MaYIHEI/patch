@@ -41,7 +41,7 @@ import { getData, setData, getLook, setLook, getDefaults, setDefault, getNames, 
 import { metersOf, amount, starText, levelTag, pointsText, netText, errorText, hhmm, chunk, CARRIER_NAME, type Slot } from './ui'
 import { STYLES, MULTI, NEEDS_HIST, stylesFor, styleById, paramOf, renderStyle, type StyleDef } from './styles/index'
 import { loadSlots, sampleSlots, cachedSlots } from './slots'
-import { publishHome } from './home'
+import { publishHome, refreshHome } from './home'
 import { installUpdate } from './update'
 import { TelecomAuthPage } from './telecom_auth'
 
@@ -54,6 +54,10 @@ const HOMEPAGE = 'https://github.com/MaYIHEI/patch/tree/main/scripting/sanwang'
 const BG_PATH = () => Path.join(FileManager.appGroupDocumentsDirectory, 'cmcc', 'background.jpg')
 
 async function main() {
+  if (Script.queryParameters.home === 'refresh') {
+    try { await refreshHome() } finally { Script.exit() }
+    return
+  }
   await Navigation.present({ element: <Home />, modalPresentationStyle: 'fullScreen', swipeBackBehavior: 'dismiss' })
   Script.exit()
 }

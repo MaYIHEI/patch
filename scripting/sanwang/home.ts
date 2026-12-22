@@ -4,9 +4,9 @@
 
 import { Script } from 'scripting'
 
-import { listAccounts, readCache, carrierOf, lastError, type Account } from './api'
+import { loadAccount, listAccounts, readCache, carrierOf, lastError, type Account } from './api'
 import { histOf } from './history'
-import { getNames } from './settings'
+import { getNames, getData } from './settings'
 import { metersOf, amount, totalText, infoCells, forecast, md, errorText, CARRIER_NAME, type Meter } from './ui'
 
 const AppStorage = Storage as unknown as {
@@ -49,7 +49,14 @@ export function publishHome(queried: string[] = []): void {
     const err = queried.includes(tel) ? error && errorText(error, carrier).title : oldErr
     return { ...data, id: ids[tel], name: name ?? `尾号 ${tail}`, tag: name ? `${brand} ·${tail}` : brand, ...(err ? { err } : {}) }
   })
-  AppStorage.set(KEY, { v: 1, script: Script.name, t: Date.now(), items }, SHARED)
+  AppStorage.set(KEY, { v: 1, script: Script.name, t: Date.now(), refresh: getData().refresh, items }, SHARED)
+}
+
+/** 首页看板在后台叫起: 查全部号, 写摘要, 不开界面. 5 分钟内查过的用缓存 */
+export async function refreshHome(): Promise<void> {
+  const tels = listAccounts()
+  await Promise.all(tels.map(tel => loadAccount(tel, 20_000).catch(() => {})))   // 失败原因记在 lastError, 由摘要写明
+  publishHome(tels)
 }
 
 function summary(tel: string, a: Account) {
