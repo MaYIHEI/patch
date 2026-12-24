@@ -115,7 +115,7 @@ export function FilmM(p: P) {
   return (
     <Sheet inset={0}>
       <HStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
-        <Tap slot={slot} to={{ n: view.n, id: x.id }}><ZStack frame={{ width: 146, maxHeight: "infinity" }} clipped contentShape="rect"><Cover url={x.pic} font={60} side={92} /></ZStack></Tap>
+        <Tap slot={slot} to={{ n: view.n, id: x.id }}><ZStack frame={{ minWidth: 146, maxWidth: 146, minHeight: 0, maxHeight: "infinity" }} clipped contentShape="rect"><Cover url={x.pic} font={60} side={92} /></ZStack></Tap>
         <VStack alignment="leading" spacing={0} padding={{ leading: 16, trailing: 12, vertical: 15 }} frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" }}>
           <Tap slot={slot} to={{ n: view.n, id: x.id }}><VStack alignment="leading" spacing={2} contentShape="rect"><Note text={x.part ? !x.head.startsWith(PART[x.part]) ? PART[x.part] : x.place !== x.company ? x.company : x.tail ? `尾号 ${x.tail}` : PART[x.part] : s.text || "待取"} color={x.part ? partColor(x.part) : s.late ? s.color : C.accent} bold /><Big text={x.head} size={30} /><Note text={x.part ? dots(x.place !== x.head && x.place, whenOf(x.t)) : dots(shop(x.place), hoursOf(x))} /></VStack></Tap>
           <Spacer minLength={4} />
