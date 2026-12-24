@@ -1,0 +1,102 @@
+// 桌面小组件用的每一件: 走到哪、最近三条物流、从哪到哪. 只存在脚本自己的存储里, 不进首页公共区
+import { fcState } from './fengchao'
+import { statsOf } from './history'
+import { STAGES, keyOf, stage, timeMs } from './parcels'
+import type { Item } from './parcels'
+import { cityIn, citiesOf } from './route'
+import type { Spot } from './route'
+import { sfState } from './sf'
+import { SHOP_IDS, seenTrace, shopState } from './shops'
+import { stationName, stationOf } from './stations'
+import { loginState } from './taobao'
+import { plain } from './words'
+
+/** 0 待取 1 派送中 2 运输中 3 待发货 */
+export const PARTS = ['待取', '派送中', '运输中', '待发货']
+export type Tile = {
+  id: string; part: number; name: string; company: string; tail?: string; pic?: string
+  head: string                 // 最大的字: 取件码, 或者走到哪了
+  place: string                // 驿站, 或者最新到的地方
+  code?: string; sms?: boolean; hours?: string
+  t?: number                   // 待取是到站时间, 在路上是最新一条物流的时间
+  from?: string; to?: string; far: number
+  steps: { text: string; t?: number }[]
+  way?: { name: string; address: string }[]          // 经过的城市, 路线图用
+  route?: { path: Spot[]; end?: Spot }               // 只有示例里有
+}
+export type Done = { name: string; place: string; t?: number; pic?: string }
+export type Tiles = { list: Tile[]; done: Done[]; month: number; relogin: number }
+
+const short = (city: string) => city.replace(/市$/, '')
+const BRAND = /快递|速运|速递|物流$|^\d/
+/** 最新那条里写的地方. 「发往【】」是还没到的 */
+function placeIn(text: string): string {
+  for (const m of text.matchAll(/(发往|前往|送往|下一站)?[^【】[\]]{0,2}[【[]([^】\]]{2,16})[】\]]/g)) if (!m[1] && !BRAND.test(m[2]) && !/市$/.test(m[2])) return m[2]
+  return ''
+}
+/** 在路上的件现在在哪. 只说已经发生的, 不用预计时间 */
+export function whereOf(x: Item): { head: string; place: string; from?: string; to?: string; t?: number; steps: { text: string; t?: number }[] } {
+  const all = x.steps?.length ? x.steps : seenTrace(x)?.steps ?? [], cities = citiesOf(all).map(c => short(c.name)), at = stage(x), text = all[0]?.text ?? x.last ?? ''
+  const city = short(all[0]?.city || cityIn(text)) || (/到达|抵达|离开|发出/.test(text) ? cities[cities.length - 1] : ''), status = x.status || STAGES[at - 1]
+  const head = at === 1 ? '等发货' : at === 4 ? '派送中' : !city ? status : /到达|抵达|到了|已到/.test(text) ? `到了${city}` : /离开|发出|发往|发车/.test(text) ? `离开${city}` : /收件|揽收|揽件/.test(text) ? `${city}已收件` : `在${city}`
+  return {
+    head, place: at === 1 ? x.company : placeIn(at === 4 ? all.map(s => s.text).find(placeIn) ?? '' : text) || (head === status ? x.company : status),
+    // 只经过一个城市时, 不知道是不是从那里发出的
+    from: x.ends?.from || (cities.length > 1 || head.endsWith('已收件') ? cities[0] : undefined), to: x.ends?.to, t: timeMs(all[0]?.time ?? x.time),
+    steps: all.slice(0, 3).map(s => ({ text: s.text.replace(/(1[3-9]\d)\d{4}(\d{4})(?!\d)/g, '$1****$2'), t: timeMs(s.time) })),
+  }
+}
+
+const FAR = [1, 2, 6, 10]          // 小车画在十二分之几. 只表示走到第几步, 不是公里数
+const nameOf = (x: Item) => x.note || plain(x.title)
+function tileOf(x: Item): Tile {
+  const w = whereOf(x), at = stage(x), base = { id: keyOf(x) || `sms:${x.code}`, name: x.from === 'sms' ? '短信里的件' : nameOf(x), company: x.company, tail: x.no ? x.no.slice(-4) : undefined, pic: x.pic ?? x.logo, steps: w.steps }
+  if (x.group === 'pickup') return {
+    ...base, part: 0, head: x.code || '没给取件码', place: x.station ? stationName(x.station) : x.company, code: x.code, sms: x.from === 'sms' || undefined,
+    hours: x.hours ?? (x.station ? stationOf(x.station).hours : undefined), t: timeMs(x.time), far: 12,
+  }
+  return { ...base, part: at === 4 ? 1 : at === 1 ? 3 : 2, head: w.head, place: w.place, t: w.t, from: w.from, to: w.to, far: FAR[at - 1] ?? 6, way: at > 1 ? citiesOf(x.steps?.length ? x.steps : seenTrace(x)?.steps ?? []) : undefined }
+}
+
+export function tilesOf(all: Item[]): Tiles {
+  // 待取的放得最久的在前, 在路上的刚有动静的在前
+  const list = all.filter(x => x.group !== 'done').map(tileOf).sort((a, b) => a.part - b.part || (a.part ? (b.t ?? 0) - (a.t ?? 0) : (a.t ?? Infinity) - (b.t ?? Infinity) || 0))
+  const ended = (x: Item) => x.pickedAt ?? timeMs(x.time || x.ordered) ?? 0
+  return {
+    list, month: statsOf(stationName).month, relogin: [loginState(), sfState(), fcState(), ...SHOP_IDS.map(shopState)].filter(s => s === 'expired').length,
+    done: all.filter(x => x.group === 'done').sort((a, b) => ended(b) - ended(a)).slice(0, 8).map(x => ({ name: nameOf(x), place: x.station ? stationName(x.station) : x.status, t: ended(x) || undefined, pic: x.pic ?? x.logo })),
+  }
+}
+
+// 小组件内存小, 又等不了网络, 所以图先缩小存在本机. 存文件会弹出「读写文件」的权限, 所以放在 Storage 里
+// 2 是列表里的小图, 3 是「大片」用的大图, 只存最前面几件. 名字对不上的旧图会当成不用的删掉
+const PIC = 'express.pic.', SMALL = 400, BIG = 900, BIGS = 8
+const picKey = (url: string, big = false) => `${PIC}${big ? 3 : 2}.` + url.replace(/[^\w]/g, '').slice(-80)
+const saved = (key: string) => { const d = Storage.getData(key); return d ? UIImage.fromData(d) : null }
+export const picOf = (url?: string, big = false) => url ? (big ? saved(picKey(url, true)) : null) ?? saved(picKey(url)) : null
+/** 平台给的多半是缩略图, 换成大图的地址 */
+export const bigUrl = (url: string) => /360buyimg\.com/.test(url) ? url.replace(/\/(s\d+x\d+_)?jfs\//, `/s${BIG}x${BIG}_jfs/`).replace(/(\.(?:jpe?g|png|webp|gif))!.*$/i, '$1')
+  : /alicdn\.com|taobaocdn\.com/.test(url) ? url.replace(/(\.(?:jpe?g|png|webp|gif))_.*$/i, '$1')
+  : /pddpic\.com|yangkeduo\.com/.test(url) ? url.replace(/\?image(Mogr|View)2.*$/i, '')
+  : /vmallres\.com/.test(url) ? url.replace('/428_428_', '/800_800_') : url
+const fetched = (url: string) => UIImage.fromURL(url).catch(() => null)
+/** 补上没存过的, 不用了的删掉. 返回有没有新的 */
+export async function keepPics({ list, done }: Pick<Tiles, 'list' | 'done'>): Promise<boolean> {
+  const some = (xs: { pic?: string }[]) => [...new Set(xs.map(x => x.pic).filter((u): u is string => !!u))]
+  const urls = some([...list.slice(0, 24), ...done]), bigs = some(list.slice(0, BIGS)), keep = new Set([...urls.map(u => picKey(u)), ...bigs.map(u => picKey(u, true))])
+  for (const key of Storage.keys()) if (key.startsWith(PIC) && !keep.has(key)) Storage.remove(key)
+  const got = await Promise.all(urls.map(async url => {
+    const want = [[picKey(url), SMALL], ...(bigs.includes(url) ? [[picKey(url, true), BIG]] : [])].filter(([key]) => !Storage.contains(key as string)) as [string, number][]
+    if (!want.length) return false
+    try {
+      const large = bigUrl(url), img = (large !== url && bigs.includes(url) ? await fetched(large) : null) ?? await fetched(url)
+      if (!img) return false
+      for (const [key, side] of want) {
+        const k = Math.min(1, side / Math.min(img.width, img.height)), data = (img.preparingThumbnail({ width: Math.round(img.width * k), height: Math.round(img.height * k) }) ?? img).toJPEGData(0.8)
+        if (data) Storage.setData(key, data)
+      }
+      return true
+    } catch (e) { console.error(e); return false }
+  }))
+  return got.some(Boolean)
+}

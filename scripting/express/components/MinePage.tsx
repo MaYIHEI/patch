@@ -1,0 +1,99 @@
+// 我的: 上面是账号, 有问题的单独提出来, 下面是收了几件和两组设置
+import { Button, HStack, Image, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, Spacer, Text, VStack, ZStack, useState } from 'scripting'
+import { accounts, loadFace } from '../accounts'
+import { FONT } from '../design'
+import { load, useFeed } from '../feed'
+import { statsOf } from '../history'
+import { ACCENT, Card, Chevron, Group, NavRow, Page, PickerRow, Rows, ToggleRow } from '../kit'
+import { keepShot, mapOf } from '../map'
+import { readAt } from '../parcels'
+import { people } from '../people'
+import { stationName, stations } from '../stations'
+import { sample } from '../styles/sample'
+import { loadWidgetData } from '../widgetData'
+import { agoOf } from '../words'
+import { AccountsPage } from './AccountsPage'
+import { PeoplePage } from './PeoplePage'
+import { Ring } from './Ring'
+import { MorePage, RemindPage, useConfig } from './SettingsPage'
+import { SmsPage } from './SmsPage'
+import { StationsPage } from './StationsPage'
+import { StatsPage } from './StatsPage'
+import { Troubles } from './Trouble'
+import { WidgetsPage, lookName } from './WidgetsPage'
+
+const TALL = 40
+/** 整片都能点, 进账号页. 按钮是盖在上面的透明一层: 按钮里的小组件自己更新时不会重画, 环放进去就不动了 */
+function Top(props: { go: () => void; still: boolean; face: UIImage | null }) {
+  const { errors, loading } = useFeed(), all = accounts(errors), n = all.filter(a => a.state !== 'off').length, bad = all.filter(a => a.state === 'bad').length, at = readAt()
+  const text = !n ? '登录购物账号' : bad ? `${n - bad} 个账号正常` : `${n} 个账号都正常`
+  return (
+    <ZStack>
+      <VStack spacing={4} padding={{ bottom: 8 }} frame={{ maxWidth: 'infinity' }} accessibilityHidden>
+        {/* 一家都没登录时, 让能登录的几家出来转 */}
+        <Ring key={n ? all.map(a => a.state).join() : 'none'} all={n ? all : all.map(a => ({ ...a, state: 'ok' as const }))} face={props.face} paused={props.still} />
+        <HStack spacing={5}><Text font={24} fontWeight="bold">{text}</Text><Image systemName="chevron.right" font={15} fontWeight="bold" foregroundStyle="tertiaryLabel" /></HStack>
+        <Text font={FONT.text} foregroundStyle="secondaryLabel">{!n ? '包裹和取件码会自己出现' : loading ? '正在更新…' : at ? agoOf(at) : '还没更新过'}</Text>
+      </VStack>
+      <Button buttonStyle="plain" action={props.go} accessibilityLabel={`账号，${text}`}><Rectangle fill="clear" frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }} contentShape="rect" /></Button>
+    </ZStack>
+  )
+}
+function Month() {
+  const s = statsOf(stationName), most = Math.max(1, ...s.months.map(m => m.n))
+  return (
+    <NavigationLink destination={<StatsPage />} buttonStyle="plain">
+      <Card>
+        <HStack spacing={12} contentShape="rect">
+          <VStack alignment="leading" spacing={1}>
+            <Text font={FONT.label} foregroundStyle="secondaryLabel">这个月收了</Text>
+            <HStack spacing={3} alignment="firstTextBaseline"><Text font={32} fontWeight="bold" fontDesign="rounded">{String(s.month)}</Text><Text font={FONT.text} fontWeight="semibold" foregroundStyle="secondaryLabel">件</Text></HStack>
+          </VStack>
+          <Spacer />
+          <HStack spacing={7} alignment="bottom">{s.months.map((m, i) => (
+            <VStack key={m.name} spacing={4}>
+              <RoundedRectangle cornerRadius={5} style="continuous" fill={m.n ? ACCENT : 'tertiarySystemFill'} opacity={i === 5 || !m.n ? 1 : 0.22} frame={{ width: 20, height: Math.max(5, TALL * m.n / most) }} />
+              <Text font={FONT.tag} foregroundStyle={i === 5 ? ACCENT : 'secondaryLabel'} fixedSize>{m.name.replace('月', '')}</Text>
+            </VStack>
+          ))}</HStack>
+          <Chevron />
+        </HStack>
+      </Card>
+    </NavigationLink>
+  )
+}
+export function MinePage(props: { onClose: () => void; active: boolean }) {
+  const { items, loading } = useFeed(), { cfg, change, again } = useConfig(), [open, setOpen] = useState(false), [face, setFace] = useState(loadFace)
+  const named = people(items).filter(p => p.name), n = stations().length, sms = items.filter(x => x.from === 'sms').length
+  /** 打开时先截一张, 截不了就不开. 没有在路上的件时截示例那条 */
+  async function realMap(on: boolean) {
+    try { await keepShot(mapOf(loadWidgetData().tiles.list) ?? mapOf(sample().tiles.list), on) } catch (e) { console.error(e); return void Dialog.alert({ title: '没打开', message: `真实地图要 Scripting PRO，还要连着网。\n${(e as Error)?.message ?? ''}` }) }
+    change({ realMap: on })
+  }
+  const inside = <Rectangle fill="rgba(0,0,0,0)" frame={{ width: 0, height: 0 }} navigationDestination={{ isPresented: open, onChanged: (v: boolean) => { setOpen(v); if (!v) setFace(loadFace()) }, content: <AccountsPage /> }} />
+  return (
+    <NavigationStack>
+      <Page title="我的" onClose={props.onClose} behind={inside} reload={() => load(true)} bar={{ topBarTrailing: <Button title="全部更新" systemImage="arrow.clockwise" disabled={loading} action={() => { load(true) }} /> }}>
+        <VStack onAppear={again}><Top go={() => setOpen(true)} still={open || !props.active} face={face} /></VStack>
+        <Troubles onLogin={() => setOpen(true)} />
+        <Month />
+        <Group title="取件">
+          <NavRow icon="storefront" title="驿站" value={n ? `${n} 个` : ''} destination={<StationsPage />} />
+          <NavRow icon="person.2" title="家人和代取" value={named.length > 1 ? `${named[0].name}等 ${named.length} 人` : named[0]?.name ?? ''} destination={<PeoplePage />} />
+          <NavRow icon="message" title="取件短信" value={sms ? `${sms} 条` : ''} destination={<SmsPage />} />
+        </Group>
+        <Group title="提醒" note="锁屏上别人也看得到取件码。自己划掉后，有新到的才会再放。">
+          <NavRow icon="bell" title="每天提醒" value={cfg.remindHour ? [cfg.remindHour, cfg.remindHour2].filter(Boolean).map(h => `${h}:00`).join('、') : '不提醒'} destination={<RemindPage />} />
+          <ToggleRow icon="lock.iphone" title="取件码放锁屏" value={cfg.autoLock} onChanged={v => { change({ autoLock: v }) }} />
+        </Group>
+        <Group title="小组件" note="到时间就去平台查一次物流，不只是重画。能自己查的是淘宝、顺丰、丰巢和京东快递，其他平台打开脚本时查。具体几点由系统决定，常会晚一些。">
+          <NavRow icon="square.grid.2x2" title="样式库和外观" value={lookName()} destination={<WidgetsPage />} />
+          <ToggleRow icon="map" title="真实地图" pro sub="「路线图」那款用" value={cfg.realMap} onChanged={realMap} />
+          <PickerRow icon="clock" title="更新间隔" value={cfg.every} options={[1, 2, 4, 6].map(h => [h, `${h} 小时`] as [number, string])} onChanged={h => { change({ every: h }) }} />
+        </Group>
+        <Rows><NavRow icon="gearshape" title="更多设置" destination={<MorePage />} /></Rows>
+        <Text font={FONT.tag} foregroundStyle="tertiaryLabel" padding={{ top: 8 }} frame={{ maxWidth: 'infinity' }}>{`版本 ${Script.metadata.version}`}</Text>
+      </Page>
+    </NavigationStack>
+  )
+}

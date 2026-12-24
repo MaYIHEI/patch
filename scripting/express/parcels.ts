@@ -1,0 +1,203 @@
+// 把淘宝、京东、拼多多、官方商城、顺丰、丰巢的包裹、关注的单号、短信取件码合成一份, 同一件只留一条
+import { ParcelError, UNSENT, cachedParcels, loadTrace, parcelsWithGoods } from './taobao'
+import type { Parcel, Trace } from './taobao'
+import { fcAt, fcParcels, fcState } from './fengchao'
+import { sfAt, sfParcels } from './sf'
+import { shopParcels, shopsAt } from './shops'
+import { stationName } from './stations'
+import type { PickupInfo } from './types'
+
+const BOOK_KEY = 'express.book'
+const FOLLOW_TTL = 10 * 60_000
+const PICKED_KEEP = 30 * 86400_000
+const AppStorage = Storage as unknown as { get<T>(k: string): T | null; set(k: string, v: unknown): void }
+
+/** 记备注、已取用的编号. 有的平台后来才知道运单号, 所以先用它自己的编号 */
+export const keyOf = (x: Parcel & { key?: string }) => x.key ?? ownKey(x)
+export const ownKey = (x: Parcel) => x.order ? x.part ? `${x.order}/${x.no}` : x.order : x.no
+
+/** 按上面的编号记的: 备注、关注、自己标的已取 */
+type Mark = { code?: string; typed?: { code: string; t: number }; note?: string; follow?: boolean; picked?: number; seen?: Parcel; t?: number }
+type Book = Record<string, Mark>
+export type Item = Parcel & { from: 'account' | 'follow' | 'sms'; note?: string; picked?: boolean; pickedAt?: number; sms?: string; key?: string; keys?: string[]; sources?: string[] }
+// keys 是这件用过的全部编号, 合并以后也认得出原来的备注; sms 是短信里写的
+
+const book = () => AppStorage.get<Book>(BOOK_KEY) ?? {}
+export const markOf = (no: string): Mark => book()[no] ?? {}
+export function setMark(no: string, change: Partial<Mark>) {
+  const all = book()
+  all[no] = { ...all[no], ...change }
+  AppStorage.set(BOOK_KEY, Object.fromEntries(Object.entries(all).filter(([, m]) => m.follow || m.note || (m.typed && Date.now() - m.typed.t < PICKED_KEEP) || (m.picked && Date.now() - m.picked < PICKED_KEEP))))
+}
+
+/** 接口给的时间有「2026-12-20 10:00:00」和毫秒两种 */
+export function timeMs(s?: string | null): number | undefined {
+  if (!s) return undefined
+  const t = /^\d{13}$/.test(s) ? Number(s) : new Date(/^\d{4}-\d{1,2}-\d{1,2} /.test(s) ? s.replace(/-/g, '/') : s).getTime()
+  return Number.isFinite(t) ? t : undefined
+}
+
+const same = (a?: string, b?: string) => !!a && !!b && a.toUpperCase() === b.toUpperCase()
+const differ = (a?: string, b?: string) => !!a && !!b && !same(a, b)
+const near = (a?: string, b?: string | null) => !!a && !!b && (a.includes(b) || b.includes(a))
+
+/** 顺丰不一定给出驿站, 没有时看对方写没写顺丰 */
+const isSf = (x: Parcel, text: string) => x.shop === 'sf' && !x.station && text.includes('顺丰')
+const matches = (x: Parcel, s: PickupInfo) => near(x.station, s.courier) || isSf(x, `${s.courier}${s.snippet}`)
+
+// 平台里的取件码用过以后, 短信里那条也不用再列. 签收后平台不再给取件码, 所以要自己记
+const CODES_KEY = 'express.codes'
+type Codes = Record<string, { code: string; t: number }>
+const codes = () => AppStorage.get<Codes>(CODES_KEY) ?? {}
+export function learnCodes(items: Item[]) {
+  const old = codes(), next: Codes = { ...old }
+  for (const x of items) if (x.from === 'account' && x.group === 'pickup' && x.code && ownKey(x)) next[ownKey(x)] = { code: x.code, t: Date.now() }
+  AppStorage.set(CODES_KEY, Object.fromEntries(Object.entries(next).filter(([, c]) => Date.now() - c.t < PICKED_KEEP)))
+}
+/** 「已签收」有时只是放到了驿站或柜子里, 这时听还在待取的那边 */
+const left = (x: Parcel) => /代收|驿站|自提|柜/.test(x.status + (x.last ?? ''))
+const add = (x: Item, y: Parcel) => { x.keys = [...new Set([...x.keys ?? [ownKey(x), x.no], ownKey(y), y.shop === 'jd' ? `jd:${y.no}` : ''])].filter(Boolean); x.sources = [...new Set([...x.sources ?? [x.shop ?? 'taobao'], y.shop ?? 'taobao'])] }
+
+export function allItems(sms: PickupInfo[]): Item[] {
+  const all = book()
+  const items: Item[] = parcelsWithGoods().map(x => ({ ...x, from: 'account' }))
+  // 菜鸟按手机号收集, 京东和拼多多寄来的里面也可能有, 京东和拼多多也会发顺丰. 同一件只留一条, 缺的互相补
+  const shops = shopParcels()
+  for (const x of [...shops, ...sfParcels()]) {
+    const twin = x.no ? items.find(y => same(y.no, x.no)) : undefined
+    if (twin) add(twin, x)
+    if (!twin) items.push({ ...x, from: 'account' })
+    else if (x.shop === 'sf') { if (twin.group !== 'done' && !(twin.group === 'pickup' && x.group === 'done' && left(x))) Object.assign(twin, { group: x.group, status: x.status, last: x.last ?? twin.last, code: x.code ?? twin.code, station: x.station ?? twin.station, eta: x.group === 'moving' ? x.eta ?? twin.eta : undefined, time: x.time ?? twin.time, steps: x.steps, ends: x.ends }) }     // 顺丰自己的状态最准
+    else {
+      if (!twin.pic && x.pic) Object.assign(twin, { pic: x.pic, title: x.title })
+      // 哪边先知道到站了就听哪边的, 取件码互相补
+      if (twin.group === 'moving' && x.group === 'pickup') Object.assign(twin, { group: 'pickup', status: x.status, eta: undefined, time: x.time ?? twin.time })
+      if (twin.group !== 'done' && x.group === 'done' && !(twin.group === 'pickup' && left(x))) Object.assign(twin, { group: 'done', status: x.status, eta: undefined, oldCode: twin.code, code: undefined, time: x.time ?? twin.time })
+      if (twin.group === 'pickup') { twin.code ??= x.code; twin.station ??= x.station }
+      else if (twin.group === 'moving') twin.eta ??= x.eta
+    }
+  }
+  // 一单分几个包裹时, 其余的也用这一单的商品名和图
+  for (const x of shops) for (const y of items) if (x.pic && !y.pic && x.nos?.some(no => same(no, y.no))) Object.assign(y, { pic: x.pic, title: x.title })
+  for (const x of fcParcels()) {
+    const at = items.filter(y => y.group === 'pickup' && y.shop !== 'fc'), lone = at.filter(y => !y.code && !differ(y.no, x.no) && (near(y.station, x.station) || isSf(y, x.company)))
+    const twin = at.find(y => same(y.no, x.no) || same(y.code, x.code)) ?? items.find(y => y.group === 'moving' && same(y.no, x.no)) ?? (lone.length === 1 ? lone[0] : undefined)
+    if (twin) add(twin, x)
+    if (twin) Object.assign(twin, { code: twin.code ?? x.code, box: x.box, station: twin.station ?? x.station, time: twin.time ?? x.time, to: twin.to ?? x.to, ...(twin.group === 'moving' ? { group: 'pickup', status: x.status, station: x.station, time: x.time, eta: undefined } : {}) })
+    else items.push({ ...x, from: 'account' })
+  }
+  const known = new Set(items.map(x => x.no))
+  for (const [no, m] of Object.entries(all)) {
+    if (m.follow && !known.has(no)) items.push({ ...(m.seen ?? { company: '快递', title: `尾号 ${no.slice(-4)}`, group: 'moving', status: '还没查到' }), no, from: 'follow' })
+  }
+
+  // 平台没给取件码、自己填的. 先填上, 短信里同一个码的才会归到这件
+  for (const x of items) if (x.group === 'pickup' && !x.code) x.code = [ownKey(x), ...x.keys ?? [], x.no].map(k => all[k]?.typed?.code).find(Boolean)
+  // 平台里签收了的, 或者丰巢里已经没有的, 它们用过的取件码
+  const here = new Set(items.filter(x => x.group === 'pickup').flatMap(x => [ownKey(x), ...x.keys ?? []])), ended = new Set(items.filter(x => x.group === 'done').flatMap(x => [ownKey(x), ...x.keys ?? []]))
+  const used = Object.entries(codes()).filter(([k]) => ended.has(k) || (k.startsWith('fc:') && !here.has(k) && fcState() === 'ok')).map(([, c]) => c)
+  const extra: Item[] = [], rest: PickupInfo[] = []
+  for (const s of sms) {
+    if (s.picked) continue
+    const known = items.find(x => x.group === 'pickup' && same(x.code, s.code))
+    if (known) { known.sms = s.snippet || undefined; continue }
+    // 取件码会重复用, 收到短信之后才签收的才是同一件
+    const at = timeMs(s.date || s.importedAt)
+    if (items.some(x => x.group === 'done' && same(x.oldCode, s.code) && at && (timeMs(x.time) ?? 0) >= at)) continue
+    if (at && used.some(c => same(c.code, s.code) && c.t >= at)) continue
+    rest.push(s)
+  }
+  for (const s of rest) {
+    // 淘宝没给取件码的那件: 同一个驿站只有一件、一条短信时才敢对上
+    const lone = items.filter(x => x.group === 'pickup' && !x.code && matches(x, s))
+    if (lone.length === 1 && rest.filter(y => matches(lone[0], y)).length === 1) { lone[0].code = s.code; lone[0].sms = s.snippet || undefined; continue }
+    extra.push({
+      no: '', company: '短信', title: s.courier || '快递包裹', group: 'pickup', status: '待取', code: s.code,
+      station: s.courier || undefined, last: s.snippet || undefined, time: s.date || s.importedAt || undefined, from: 'sms',
+    })
+  }
+  return [...items, ...extra].map(x => {
+    // 换过编号的, 用记着东西的那个
+    const key = [ownKey(x), ...x.keys ?? [], x.no, x.shop === 'jd' && x.no ? `jd:${x.no}` : ''].find(k => k && all[k]) || ownKey(x), m: Mark = all[key] ?? {}
+    x = { ...x, key }
+    return m.picked && x.group !== 'done' ? { ...x, code: x.code ?? m.code, note: m.note, picked: true, pickedAt: m.picked, group: 'done', status: x.group === 'pickup' ? '已取' : '已收到' } : { ...x, note: m.note }
+  })
+}
+
+export function pickByCode(code: string, picked: boolean, sms: PickupInfo[] = []) {
+  for (const x of allItems(sms)) {
+    if (keyOf(x) && same(x.code, code) && (picked ? x.group === 'pickup' : x.picked)) setMark(keyOf(x), { picked: picked ? Date.now() : undefined, code: picked ? code : undefined })
+  }
+}
+
+/** 小组件用的样子. 备注和商品名不放进来, 首页卡的内容别的脚本也能读 */
+export const asPickup = (x: Item): PickupInfo => {
+  const t = timeMs(x.time)
+  return {
+    code: x.code ?? '', courier: x.station ? stationName(x.station) : x.company, snippet: x.from === 'sms' ? x.last ?? '' : x.station ? x.company : '',
+    date: t ? new Date(t).toISOString() : null,
+  }
+}
+
+const fromTrace = (no: string, t: Trace): Parcel => ({
+  no, company: t.company, title: `尾号 ${no.slice(-4)}`, group: t.group, status: t.status || '还没有物流', last: t.steps[0]?.text, time: t.steps[0]?.time,
+})
+
+export function follow(no: string, t: Trace) {
+  setMark(no, { follow: true, seen: fromTrace(no, t), t: Date.now() })
+}
+
+/** 更新关注的单号. 已签收的和账号里已经有的不查; 一件查不到不影响别的 */
+export async function refreshFollowed(force = false) {
+  const known = new Set((cachedParcels()?.items ?? []).map(x => x.no))
+  const due = Object.entries(book()).filter(([no, m]) => m.follow && !known.has(no) && m.seen?.group !== 'done' && Date.now() - (m.t ?? 0) > (force ? 60_000 : FOLLOW_TTL))
+  let failed: unknown
+  for (const [i, [no]] of due.entries()) {
+    if (i) await new Promise<void>(ok => { setTimeout(ok, 1200) })
+    try {
+      const t = await loadTrace(no, force)
+      if (markOf(no).follow) setMark(no, { seen: fromTrace(no, t), t: Date.now() })
+    } catch (e) {
+      if (e instanceof ParcelError && e.kind !== 'net') throw e
+      failed = e
+    }
+  }
+  if (failed) throw failed
+}
+
+/** 最近一次从平台读到包裹的时间 */
+export const readAt = () => Math.max(cachedParcels()?.t ?? 0, shopsAt(), sfAt(), fcAt()) || undefined
+
+export const resetMarks = () => AppStorage.set(BOOK_KEY, {})
+
+const DAY = 86400_000
+/** 到站多久了. 一天半提醒, 三天算急 */
+export function stay(x: Item): { text: string; color: 'secondaryLabel' | 'systemOrange' | 'systemRed'; days: number } | null {
+  const t = timeMs(x.time)
+  if (x.group !== 'pickup' || !t || t > Date.now()) return null
+  const age = Date.now() - t, days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / DAY)
+  return { days, text: days ? `到站 ${days} 天` : '今天到站', color: age > 3 * DAY ? 'systemRed' : age > 1.5 * DAY ? 'systemOrange' : 'secondaryLabel' }
+}
+
+/** 走到第几步: 1 待发货 2 已发货 3 运输中 4 派送中 5 到了 */
+export const STAGES = ['待发货', '已发货', '运输中', '派送中', '已送达']
+export function stage(x: { group: Item['group']; status: string; last?: string }): number {
+  if (x.group !== 'moving') return 5
+  // 还在仓库里时, 京东快递写的是「待揽件」
+  if (/^待揽/.test(x.status) && /打包|拣货|打印|仓库/.test(x.last ?? '')) return 1
+  // 刚出库的几分钟里, 状态可能还写着仓库处理, 说明里已经写了出库
+  if (UNSENT.test(x.status)) return /已经?(出库|发出|发货|揽收|揽件|离开)|(出库|揽收)完成/.test(x.last ?? '') ? 2 : 1
+  // 平台给的状态最准, 看不出来再看最新物流. 「配送中心」「派送网点」是地方, 不是在派送
+  const at = (t: string) => { const v = t.replace(/(配送|派送|派件)(中心|站|点|网点|部|范围)|等待(配送|派送)/g, ''); return /派送|派件|配送/.test(v) ? 4 : /运输|在途|转运|中转|到达|发往|部分包裹/.test(v) ? 3 : 0 }
+  return at(x.status) || at(x.last ?? '') || 2
+}
+
+/** 待取的按驿站归在一起, 件数多的在前 */
+export function byStation(items: Item[]): { name: string; id?: string; hours?: string; items: Item[] }[] {
+  const out: ReturnType<typeof byStation> = []
+  for (const x of items) {
+    const name = x.station ? stationName(x.station) : x.company, at = out.find(s => s.name === name)
+    if (at) { at.items.push(x); at.hours ??= x.hours } else out.push({ name, id: x.station, hours: x.hours, items: [x] })
+  }
+  return out.sort((a, b) => b.items.length - a.items.length)
+}

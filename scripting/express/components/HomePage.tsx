@@ -1,0 +1,82 @@
+// 包裹页: 问候、结论、四个数, 下面是看板
+import { Button, HStack, Image, NavigationStack, ProgressView, RoundedRectangle, ScrollView, ScrollViewReader, Script, Spacer, Text, VStack, ZStack, useEffect, useState } from 'scripting'
+import { BRANDS } from '../accounts'
+import { FONT, GAP, MOTION } from '../design'
+import { SOURCES, load, reread, stateOf, useFeed } from '../feed'
+import type { Source } from '../feed'
+import { ACCENT, Backdrop, Card, Empty, Fit, SIDE, Wide } from '../kit'
+import { readAt, stay } from '../parcels'
+import { agoOf } from '../words'
+import { Board, Counts, sortOut } from './Board'
+import type { Act } from './Board'
+import { Door, newHold, opener } from './Door'
+import { Logo } from './Logo'
+import { idOf } from './Looks'
+import { Troubles } from './Trouble'
+
+/** 没有要操心的件 */
+const Calm = () => (
+  <Card inner={20}><HStack spacing={16}><Image systemName="checkmark.circle.fill" font={44} foregroundStyle="systemGreen" /><VStack alignment="leading" spacing={3}><Text font={FONT.big} fontWeight="bold">都收完了</Text><Text font={FONT.label} foregroundStyle="secondaryLabel">有新快递会自己出现在这里</Text></VStack><Spacer minLength={0} /></HStack></Card>
+)
+/** 第一次用 */
+const First = (props: { login: () => void; add: () => void }) => (
+  <Card inner={22}>
+    <VStack alignment="leading" spacing={16}>
+      <Image systemName="shippingbox.fill" font={48} foregroundStyle={ACCENT} />
+      <VStack alignment="leading" spacing={4}><Text font={24} fontWeight="bold">先连上一个购物账号</Text><Text font={FONT.text} foregroundStyle="secondaryLabel" fixedSize={{ horizontal: false, vertical: true }}>在官方页面登录，包裹、取件码和物流就会自己出现。登录只存在这台设备里。</Text></VStack>
+      {(['taobao', 'jd', 'pdd', 'sf'] as Source[]).map(id => <Button key={id} buttonStyle="plain" action={props.login}><HStack spacing={12} contentShape="rect"><Logo a={BRANDS[id]} size={38} /><VStack alignment="leading" spacing={1}><Text font={FONT.title} fontWeight="semibold">{BRANDS[id].name}</Text><Text font={FONT.note} foregroundStyle="secondaryLabel">{BRANDS[id].has}</Text></VStack><Spacer /><Text font={FONT.text} fontWeight="semibold" foregroundStyle={ACCENT}>登录</Text></HStack></Button>)}
+      <Wide text="只查一个单号" act={props.add} />
+    </VStack>
+  </Card>
+)
+/** 第一次读, 还没有东西可显示时, 先画出卡片的样子 */
+const Waiting = () => {
+  const bar = (width: number, height: number) => <RoundedRectangle cornerRadius={height / 2.6} fill="tertiarySystemFill" frame={{ width, height }} />
+  return (
+    <VStack spacing={GAP} accessibilityHidden>
+      {[0, 1, 2].map(i => <Card key={String(i)}><HStack spacing={14}><RoundedRectangle cornerRadius={16} style="continuous" fill="tertiarySystemFill" frame={{ width: 60, height: 60 }} /><VStack alignment="leading" spacing={9}>{bar(150, 20)}{bar(210, 12)}{bar(110, 12)}</VStack><Spacer minLength={0} /></HStack></Card>)}
+    </VStack>
+  )
+}
+
+/** first 是从小组件点进来的那件, 直接打开它 */
+export function HomePage(props: { onClose: () => void; first?: string }) {
+  const { items, loading, ready } = useFeed()
+  const [hold] = useState(newHold)
+  const [act] = useState<Act>(() => ({ open: opener(hold), all: () => hold.go('all'), station: id => hold.go({ station: id }) }))
+  useEffect(() => { reread(); load() }, [])
+  useEffect(() => { const x = ready && items.find(y => idOf(y) === props.first); if (x) act.open(x) }, [ready])
+  const { wait, move, now } = sortOut(items), late = Math.max(0, ...wait.map(x => stay(x)?.days ?? 0)), none = SOURCES.every(id => stateOf(id) === 'none'), fresh = !items.length && loading && !none, at = readAt()
+  const h = new Date().getHours(), hello = h < 5 || h >= 18 ? '晚上好' : h < 11 ? '早上好' : h < 14 ? '中午好' : '下午好'
+  const head = fresh || !ready ? '正在读取包裹' : !items.length ? '还没有包裹' : wait.length ? `${wait.length} 件在等你取` : now.length ? `${now.length} 件正在派送` : move.length ? `${move.length} 件在路上` : '没有要取的快递'
+  const sub = fresh || !ready ? '第一次要多等几秒' : !items.length ? none ? '登录后就能看到' : '登录的账号下没有包裹' : late > 1 ? `最早的放了 ${late} 天，顺路带回来吧` : wait.length && now.length ? `还有 ${now.length} 件正在派送` : wait.length && move.length ? `${move.length} 件还在路上` : move.length ? '到站了会告诉你' : '可以歇会儿了'
+  return (
+    <NavigationStack>
+      <ZStack navigationTitle="包裹" navigationBarTitleDisplayMode="inline" toolbar={{
+        topBarLeading: <Button title="关闭" systemImage="xmark" action={props.onClose} />,
+        topBarTrailing: [<Button key="find" title="搜索" systemImage="magnifyingglass" action={() => hold.go('search')} />, <Button key="add" title="添加" systemImage="plus" action={() => hold.go('add')} />],
+      }}>
+        <Backdrop />
+        <Door hold={hold} />
+        <ScrollViewReader>{reader => <ScrollView scrollIndicator="hidden" refreshable={() => load(true)}>
+          <Fit><VStack alignment="leading" spacing={GAP} padding={{ horizontal: SIDE, bottom: 30 }} swipeActionsContainer>
+            <VStack alignment="leading" spacing={3} padding={{ horizontal: 4, bottom: 4 }}>
+              <Text font={FONT.text} fontWeight="semibold" foregroundStyle={ACCENT}>{hello}</Text>
+              <Text font={30} fontWeight="bold" contentTransition="numericText">{head}</Text>
+              <Text font={FONT.text} foregroundStyle="secondaryLabel">{sub}</Text>
+            </VStack>
+            <Troubles key="trouble" onLogin={() => hold.go('accounts')} />
+            {wait.length + move.length > 1 ? <Counts items={items} go={id => withAnimation(MOTION.move(), () => reader.scrollTo(id, 'top'))} /> : null}
+            {fresh ? <Waiting key="waiting" /> : !ready ? null : !items.length ? none ? <First key="first" login={() => hold.go('accounts')} add={() => hold.go('add')} /> : <Empty key="empty" icon="shippingbox" title="还没有包裹" text="下单后会自己出现，下拉可以再查一次。" /> : !wait.length && !move.length ? <Calm key="calm" /> : null}
+            {items.length ? <Board items={items} act={act} /> : null}
+            {none && items.length ? <Wide text="登录账号，看我的包裹" act={() => hold.go('accounts')} /> : null}
+            <HStack spacing={6} frame={{ maxWidth: 'infinity' }} padding={{ top: 8 }}>
+              {loading ? <ProgressView controlSize="mini" /> : null}
+              <Text font={FONT.tag} foregroundStyle="tertiaryLabel">{[loading ? '正在更新' : at ? agoOf(at) : '', `版本 ${Script.metadata.version}`].filter(Boolean).join(' · ')}</Text>
+            </HStack>
+          </VStack></Fit>
+        </ScrollView>}</ScrollViewReader>
+      </ZStack>
+    </NavigationStack>
+  )
+}

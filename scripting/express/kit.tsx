@@ -1,0 +1,193 @@
+// kit.tsx — 页面共用的零件: 顶上很淡的颜色 + 圆角白卡 + 行. 蓝色只给能点的和进度, 红绿橙只表示状态
+// 只给 App 页面用, 不进小组件. 颜色字号间距都从 design.ts 取
+import {
+  Button, Capsule, HStack, Image, NavigationLink, Picker, Rectangle, RoundedRectangle, ScrollView, Spacer, Text, Toggle, VStack, ZStack, gradient,
+} from 'scripting'
+import type { Color } from 'scripting'
+import { FONT, GAP, PAD, RADIUS, STATE } from './design'
+
+export const ACCENT = 'systemBlue'
+export const SIDE = 16
+const HAS_GLASS = Number((Device.systemVersion || '0').split('.')[0]) >= 26
+const list = (children: any): any[] => (Array.isArray(children) ? children : [children]).flat().filter(Boolean)
+
+/** 顶上一层很淡的颜色, 往下化进底色. 铺满全屏, 液态玻璃底栏才透得出内容 */
+export function Backdrop(props: { hue?: string }) {
+  return (
+    <ZStack ignoresSafeArea allowsHitTesting={false}>
+      <Rectangle fill="systemGroupedBackground" />
+      <VStack spacing={0}>
+        <Rectangle fill={gradient('linear', { colors: [(props.hue ?? '#0A84FF') as any, 'rgba(0,0,0,0)'], startPoint: 'top', endPoint: 'bottom' })} opacity={0.2} frame={{ height: 380 }} />
+        <Spacer minLength={0} />
+      </VStack>
+    </ZStack>
+  )
+}
+/** 宽屏上按手机宽度居中 */
+export const Fit = (props: { children?: any }) => <VStack frame={{ maxWidth: 'infinity' }}><VStack frame={{ maxWidth: 440 }}>{props.children}</VStack></VStack>
+
+/** 页面: 淡色底 + 可滚动内容. behind 放只管跳转的东西 */
+// 注意: 自定义组件上的 padding、toolbar、frame 这类属性名, Scripting 会再当修饰符应用一次, 这里的属性都避开这些名字
+export function Page(props: { title: string; hue?: string; bar?: any; reload?: () => Promise<void>; find?: { value: string; onChanged: (v: string) => void; prompt: string }; onClose?: () => void; behind?: any; children?: any }) {
+  // 底栏的三页没有返回键, 左上角放一个关闭
+  const bar = props.onClose ? { ...props.bar, topBarLeading: <Button title="关闭" systemImage="xmark" action={props.onClose} /> } : props.bar
+  return (
+    <ZStack navigationTitle={props.title} navigationBarTitleDisplayMode="inline" toolbarVisibility="visible" toolbar={bar}>
+      <Backdrop hue={props.hue} />
+      {props.behind ?? null}
+      <ScrollView
+        scrollIndicator="hidden"
+        {...(props.reload ? { refreshable: props.reload } : {})}
+        {...(props.find ? { searchable: { ...props.find, placement: 'navigationBarDrawerAlwaysDisplay' }, scrollDismissesKeyboard: 'immediately' } as any : {})}
+      >
+        <Fit><VStack alignment="leading" spacing={GAP} padding={{ horizontal: SIDE, top: 6, bottom: 30 }} swipeActionsContainer>{props.children}</VStack></Fit>
+      </ScrollView>
+    </ZStack>
+  )
+}
+
+/** 卡片. also 是加在卡上的左滑和长按 */
+export function Card(props: { inner?: number; also?: object; children?: any }) {
+  return (
+    <VStack alignment="leading" spacing={0} padding={props.inner ?? PAD} frame={{ maxWidth: 'infinity', alignment: 'topLeading' }} {...props.also}
+      background={<RoundedRectangle cornerRadius={RADIUS} style="continuous" fill="secondarySystemGroupedBackground" />}>{props.children}</VStack>
+  )
+}
+export const Rule = (props: { left?: number }) => <Rectangle fill="separator" frame={{ height: 0.5 }} padding={{ leading: props.left ?? 0 }} />
+/** 一行一行的卡, 中间自动加线 */
+export function Rows(props: { left?: number; children?: any }) {
+  return <Card inner={0}>{list(props.children).flatMap((row, i) => i ? [<Rule key={`rule${i}`} left={props.left ?? 52} />, row] : [row])}</Card>
+}
+export const Title = (props: { text: string; more?: string }) => (
+  <HStack padding={{ horizontal: 4, top: 10 }}><Text font={FONT.big} fontWeight="bold">{props.text}</Text><Spacer />{props.more ? <Text font={FONT.label} foregroundStyle="secondaryLabel" lineLimit={1}>{props.more}</Text> : null}</HStack>
+)
+export const Note = (props: { text: string; color?: Color }) => <Text font={FONT.note} foregroundStyle={props.color ?? 'secondaryLabel'} padding={{ horizontal: 4 }} frame={{ maxWidth: 'infinity', alignment: 'leading' }} fixedSize={{ horizontal: false, vertical: true }}>{props.text}</Text>
+/** 标题 + 一张卡的行 + 说明 */
+export function Group(props: { title?: string; more?: string; note?: string; inset?: number; children?: any }) {
+  return (
+    <VStack alignment="leading" spacing={8}>
+      {props.title ? <Title text={props.title} more={props.more} /> : null}
+      <Rows left={props.inset}>{props.children}</Rows>
+      {props.note ? <Note text={props.note} /> : null}
+    </VStack>
+  )
+}
+/** 标题 + 一张带内边距的卡, 放图表和控件 */
+export function Panel(props: { title?: string; more?: string; note?: string; children?: any }) {
+  return (
+    <VStack alignment="leading" spacing={8}>
+      {props.title ? <Title text={props.title} more={props.more} /> : null}
+      <Card inner={16}><VStack alignment="leading" spacing={12} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>{props.children}</VStack></Card>
+      {props.note ? <Note text={props.note} /> : null}
+    </VStack>
+  )
+}
+
+/** 名字和值 */
+export function KV(props: { k: string; v: string }) {
+  return (
+    <HStack spacing={12} padding={{ horizontal: 16, vertical: 12 }}>
+      <Text font={FONT.text} foregroundStyle="secondaryLabel">{props.k}</Text>
+      <Spacer />
+      <Text font={FONT.text} fontWeight="medium" lineLimit={2} multilineTextAlignment="trailing">{props.v}</Text>
+    </HStack>
+  )
+}
+
+type Label = { icon: string; color?: Color; title: string; sub?: string; pro?: boolean }       // pro: 要 Scripting PRO 才能用
+const Value = (props: { text?: string }) => props.text ? <Text font={FONT.text} foregroundStyle="secondaryLabel" lineLimit={1}>{props.text}</Text> : null
+export const Chevron = () => <Image systemName="chevron.right" font={12} fontWeight="semibold" foregroundStyle="tertiaryLabel" />
+function Line(props: Label & { children?: any }) {
+  return (
+    <HStack spacing={12} padding={{ horizontal: 14, vertical: 9 }} frame={{ maxWidth: 'infinity', minHeight: 52 }} contentShape="rect">
+      <Image systemName={props.icon} font={17} fontWeight="medium" foregroundStyle={props.color ?? ACCENT} frame={{ width: 26 }} />
+      <VStack alignment="leading" spacing={2}>
+        <HStack spacing={6}><Text font={FONT.text} fontWeight="medium" lineLimit={1}>{props.title}</Text>{props.pro ? <Text font={11} fontWeight="bold" foregroundStyle="black" fixedSize padding={{ horizontal: 7, vertical: 2 }} background={<Capsule fill="systemYellow" />}>Pro</Text> : null}</HStack>
+        {props.sub ? <Text font={FONT.note} foregroundStyle="secondaryLabel" lineLimit={2} multilineTextAlignment="leading">{props.sub}</Text> : null}
+      </VStack>
+      <Spacer minLength={8} />
+      {props.children}
+    </HStack>
+  )
+}
+/** 只显示信息 */
+export const InfoRow = (props: Label & { value?: string }) => <Line {...props}><Value text={props.value} /></Line>
+/** 进下一页 */
+export const NavRow = (props: Label & { value?: string; destination: any }) => (
+  <NavigationLink destination={props.destination} buttonStyle="plain"><Line {...props}><Value text={props.value} /><Chevron /></Line></NavigationLink>
+)
+/** 点一下执行 */
+export const ActionRow = (props: Label & { value?: string; action: () => void; disabled?: boolean }) => (
+  <Button action={props.action} buttonStyle="plain" disabled={props.disabled}><Line {...props}><Value text={props.value} /></Line></Button>
+)
+export const ToggleRow = (props: Label & { value: boolean; onChanged: (v: boolean) => void }) => (
+  <Line {...props}><Toggle title={props.title} labelsHidden value={props.value} onChanged={props.onChanged} /></Line>
+)
+/** 下拉选择: options 是 [值, 显示文字] */
+export function PickerRow<T extends string | number>(props: Label & { value: T; options: [T, string][]; onChanged: (v: T) => void }) {
+  return (
+    <Line {...props}>
+      <Picker title={props.title} labelsHidden pickerStyle="menu" value={props.value as any} onChanged={(v: any) => props.onChanged(v as T)}>
+        {props.options.map(([v, text]) => <Text key={String(v)} tag={v}>{text}</Text>)}
+      </Picker>
+    </Line>
+  )
+}
+
+/** 一排玻璃胶囊, 选中的那个填色 */
+export function Pills<T extends string>(props: { all: [T, string][]; now: T; pick: (v: T) => void }) {
+  return (
+    <ScrollView axes="horizontal" scrollIndicator="hidden" scrollClipDisabled>
+      <HStack spacing={8}>
+        {props.all.map(([v, name]) => {
+          const on = v === props.now
+          return (
+            <Button key={v} buttonStyle="plain" action={() => { HapticFeedback.selection(); props.pick(v) }}>
+              <Text font={FONT.text} fontWeight="semibold" foregroundStyle={on ? 'white' : 'label'} padding={{ horizontal: 16, vertical: 9 }} {...(on ? { background: <Capsule fill={ACCENT} /> } : HAS_GLASS ? { glassEffect: 'capsule' } : { background: <Capsule fill="secondarySystemGroupedBackground" /> })} contentShape="capsule">{name}</Text>
+            </Button>
+          )
+        })}
+      </HStack>
+    </ScrollView>
+  )
+}
+/** 一页里最主要的那个按钮 */
+export const Wide = (props: { text: string; act: () => void; disabled?: boolean }) => (
+  <Button buttonStyle={HAS_GLASS ? 'glassProminent' : 'borderedProminent'} controlSize="large" tint={ACCENT} action={props.act} disabled={props.disabled}><Text font={FONT.title} fontWeight="semibold" frame={{ maxWidth: 'infinity' }}>{props.text}</Text></Button>
+)
+/** 卡片里的按钮: 有字的占满剩下的宽, 没字的是圆的 */
+export function Soft(props: { icon: string; name: string; act: () => void; full?: boolean; main?: boolean; disabled?: boolean }) {
+  const { icon, name, full, main } = props
+  return (
+    <Button buttonStyle="plain" action={props.act} disabled={props.disabled} accessibilityLabel={name} frame={full ? { maxWidth: 'infinity' } : undefined}>
+      <HStack spacing={6} foregroundStyle={main ? 'white' : ACCENT} frame={full ? { maxWidth: 'infinity', minHeight: 44, maxHeight: 44 } : { width: 44, height: 44 }} contentShape="capsule"
+        background={<Capsule fill={ACCENT} opacity={main ? 1 : 0.12} />}>
+        <Image systemName={icon} font={16} fontWeight="semibold" contentTransition="symbolEffectReplace" />{full ? <Text font={FONT.text} fontWeight="semibold" lineLimit={1}>{name}</Text> : null}
+      </HStack>
+    </Button>
+  )
+}
+/** 行尾的小胶囊 */
+export const Tag = (props: { text: string; main?: boolean }) => <Text font={FONT.label} fontWeight="semibold" foregroundStyle={props.main ? 'white' : ACCENT} padding={{ horizontal: 14, vertical: 8 }} background={<Capsule fill={ACCENT} opacity={props.main ? 1 : 0.12} />} contentShape="capsule">{props.text}</Text>
+/** 要处理的事: 出了什么、为什么、按哪里 */
+export const Fix = (props: { title: string; sub: string; button: string; act: () => void }) => (
+  <Card>
+    <HStack spacing={12}>
+      <Image systemName="exclamationmark.circle.fill" font={26} foregroundStyle={STATE.warn} />
+      <VStack alignment="leading" spacing={1}><Text font={FONT.text} fontWeight="semibold">{props.title}</Text><Text font={FONT.label} foregroundStyle="secondaryLabel" lineLimit={3} multilineTextAlignment="leading" fixedSize={{ horizontal: false, vertical: true }}>{props.sub}</Text></VStack>
+      <Spacer minLength={4} />
+      <Button buttonStyle="plain" action={props.act}><Tag text={props.button} main /></Button>
+    </HStack>
+  </Card>
+)
+/** 没有内容时: 一个图标, 一句话, 怎么才会有 */
+export const Empty = (props: { icon: string; title: string; text: string; color?: Color; children?: any }) => (
+  <Card inner={24}>
+    <VStack spacing={10} frame={{ maxWidth: 'infinity' }}>
+      <Image systemName={props.icon} font={44} foregroundStyle={props.color ?? 'tertiaryLabel'} padding={{ top: 6 }} />
+      <Text font={FONT.big} fontWeight="bold">{props.title}</Text>
+      <Text font={FONT.text} foregroundStyle="secondaryLabel" multilineTextAlignment="center" fixedSize={{ horizontal: false, vertical: true }}>{props.text}</Text>
+      {props.children}
+    </VStack>
+  </Card>
+)

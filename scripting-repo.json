@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "scripts": [
+    {
+      "slug": "express-parcels",
+      "path": "scripting/express",
+      "tags": [
+        "delivery",
+        "widget",
+        "utility"
+      ]
+    },
+    {
+      "slug": "china-carriers",
+      "path": "scripting/sanwang",
+      "tags": [
+        "carrier",
+        "widget",
+        "utility"
+      ]
+    },
+    {
+      "slug": "loon-panel",
+      "path": "scripting/loon-panel",
+      "tags": [
+        "network",
+        "widget",
+        "dashboard"
+      ]
+    },
+    {
+      "slug": "claude-quota",
+      "path": "scripting/claude-quota",
+      "tags": [
+        "ai",
+        "usage",
+        "widget"
+      ]
+    }
+  ]
+}

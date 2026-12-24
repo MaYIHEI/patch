@@ -1,0 +1,30 @@
+{
+  "description": "淘宝、京东、拼多多、顺丰、丰巢和小米、华为商城的包裹放在一起，按单号查物流，从短信里认出取件码。来源见 README（MIT）",
+  "color": "rgba(102, 196, 235, 1)",
+  "runInApp": true,
+  "localizedDescriptions": {
+    "en": "Parcels from Taobao, JD, Pinduoduo, SF Express, Fengchao, Xiaomi and Huawei stores in one place, with pickup codes and home screen widgets.",
+    "zh": "淘宝、京东、拼多多、顺丰、丰巢和小米、华为商城的包裹放在一起，有取件码、物流和桌面小组件。"
+  },
+  "version": "3.2.6",
+  "contributors": [],
+  "localizedNames": {
+    "en": "Parcels",
+    "zh": "快递取件"
+  },
+  "icon": "shippingbox.circle.fill",
+  "intentInputTypes": [
+    "Text",
+    "URLs",
+    "Images",
+    "FileURLs"
+  ],
+  "author": {
+    "name": "MaYIHEI",
+    "email": "MaYIHEI@github.com",
+    "homepage": "https://github.com/MaYIHEI"
+  },
+  "remoteResource": "https://www.imarkr.com/api/github/download/MaYIHEI/patch/scripting/express.zip",
+  "iconImage": "",
+  "name": "快递取件"
+}

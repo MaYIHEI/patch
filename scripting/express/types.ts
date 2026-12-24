@@ -1,0 +1,21 @@
+export interface PickupInfo {
+  courier: string | null
+  code: string                 // 淘宝没给取件码时是空的
+  snippet: string
+  date: string | null
+  importedAt?: string | null
+  picked?: boolean
+}
+
+export interface Config {
+  autoCleanupPicked: boolean
+  cleanupDays: number
+  remindHour: number           // 每天几点提醒取件, 0 是不提醒
+  overdueDays: number          // 放几天提醒, 0 是不提醒
+  overdueTimes: number         // 放太久连着提醒几天
+  remindHour2: number          // 每天第二次, 0 是没有
+  autoLock: boolean            // 有新到站的自动放到锁屏
+  nearby: boolean              // 到驿站附近提醒
+  realMap: boolean             // 「路线图」用真实地图, 要 Scripting PRO
+  every: number                // 小组件几小时查一次
+}
