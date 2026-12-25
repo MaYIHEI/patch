@@ -3,7 +3,7 @@ import { AppEvents, Button, HStack, Image, NavigationStack, ProgressView, Rounde
 import { BRANDS } from '../accounts'
 import { refreshWidgetDataCacheFromStore } from '../dataStore'
 import { FONT, GAP, MOTION } from '../design'
-import { SOURCES, load, reread, stateOf, useFeed } from '../feed'
+import { askedAt, follow, SOURCES, load, reread, stateOf, useFeed } from '../feed'
 import type { Source } from '../feed'
 import { ACCENT, Backdrop, Card, Empty, Fit, SIDE, Wide } from '../kit'
 import { readAt, stay } from '../parcels'
@@ -47,21 +47,22 @@ export function HomePage(props: { onClose?: () => void; first?: string; home?: {
   const [act] = useState<Act>(() => ({ open: opener(hold), all: () => hold.go('all'), station: id => hold.go({ station: id }) }))
   const top = useRef<(() => void) | null>(null)
   useEffect(() => { reread(); if (!props.home) load() }, [])
-  // 首页一直开着, 切回来和重新打开 App 时再看一次. 五分钟内只重读存着的, 没查成时也不会一直敲
+  // 首页一直开着, 切回来和重新打开 App 时再看一次. 五分钟内查过的只重读存着的, 没查成时也不会一直敲
   useEffect(() => {
     if (!props.home) return
-    let asked = 0
-    const look = () => {
+    let soon = 0, eye = 0
+    const look = (wait = 0) => {
       refreshWidgetDataCacheFromStore().then(() => reread())
-      if (Date.now() - asked < 5 * 60_000) return
-      asked = Date.now()
-      load()
+      clearTimeout(soon)
+      soon = setTimeout(() => { if (Math.abs(Date.now() - askedAt()) > 5 * 60_000) load() }, wait)
     }
-    const phase = (p: string) => { if (p === 'active') look() }
+    // 从小组件点进来时另开一个脚本, 等它先查, 不查两遍. 在那边标了已取, 这边跟着变
+    const phase = (p: string) => { if (p === 'active') look(1500) }, watch = () => { clearInterval(eye); eye = setInterval(follow, 2000) }
     look()
+    watch()
     AppEvents.scenePhase.addListener(phase)
-    const off = Script.onHomeTabEvent(e => { if (e === 'selected') look(); else if (e === 'reselected') top.current?.() })
-    return () => { AppEvents.scenePhase.removeListener(phase); off() }
+    const off = Script.onHomeTabEvent(e => { if (e === 'selected') { look(); watch() } else if (e === 'deselected') clearInterval(eye); else top.current?.() })
+    return () => { clearTimeout(soon); clearInterval(eye); AppEvents.scenePhase.removeListener(phase); off() }
   }, [])
   useEffect(() => { const x = ready && items.find(y => idOf(y) === props.first); if (x) act.open(x) }, [ready])
   const { wait, move, now } = sortOut(items), late = Math.max(0, ...wait.map(x => stay(x)?.days ?? 0)), none = SOURCES.every(id => stateOf(id) === 'none'), fresh = !items.length && loading && !none, at = readAt()

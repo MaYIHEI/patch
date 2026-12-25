@@ -6,7 +6,7 @@ import { fetch } from 'scripting'
 import { cookieFor, directReport, forgetDirect, jdDetail, jdMap, jdPack, jdPage, jdTrack, pddAsk, pddPage } from './direct'
 import { ownKey } from './parcels'
 import { JD_LOGO, forgetMen, kdPhoto, kdList, kdMan, kdManReport, kdMap, kdSigns, kdSteps } from './jdexpress'
-import { ParcelError, UA, UNSENT, cachedParcels, isNo, loadTrace, maskPhone, stamp, telIn, webImage } from './taobao'
+import { ParcelError, UA, STEPS_KEY, UNSENT, cachedParcels, isNo, loadTrace, maskPhone, stamp, telIn, webImage } from './taobao'
 import { STORES, STORE_IDS, isStore } from './stores'
 import type { Ask, StoreId } from './stores'
 import type { More, Pack, Parcel, Point, SpotInfo, Step, Trace, Track } from './taobao'
@@ -27,7 +27,6 @@ type Orders = { v: 3; b?: 2; t: number; items: Parcel[]; shape: string }      //
 const AppStorage = Storage as unknown as { get<T>(k: string): T | null; set(k: string, v: unknown): void; remove(k: string): void }
 const keyOf = (id: ShopId) => `express.${id}`          // Keychain 存登录, Storage 存订单
 const WAYS_KEY = 'express.ways'
-const STEPS_KEY = 'express.steps'             // 上次读到的物流, 重开脚本后先显示, 电话打码
 export const BILLS_KEY = 'express.bills'      // 签收了的订单信息, 没有收货人
 const TTL = 30 * 60_000
 const sleep = (ms: number) => new Promise<void>(ok => { setTimeout(ok, ms) })
@@ -395,7 +394,7 @@ async function newCsrf(from: number): Promise<boolean> {
   return !!value
 }
 /** 小米商城的登录到期了, 走一遍官方网页的登录跳转: 商城 → 账号中心 → 商城. 账号中心还认得就会给新的 */
-let renewing: Promise<boolean> | null = null
+let renewing: Promise<boolean> | null = null, denied: { was: unknown; t: number } | null = null          // denied: 刚没续上的, 十分钟内不为每一单再问
 const renewMi = (from: number) => renewing ??= walkMi(from).finally(() => { renewing = null })
 async function walkMi(from: number): Promise<boolean> {
   const { site, sso, orders } = SHOPS.mi, was = passOf()
@@ -403,6 +402,7 @@ async function walkMi(from: number): Promise<boolean> {
   if (refused('mi')) return false          // 账号中心说过不认, 不反复敲
   const refuse = () => { const old = readLogin('mi'); if (old?.state === 'ok' && eraOf('mi') === from) saveLogin('mi', { ...old, refused: true }) }
   if (!was) { renewed.mi = '没有账号中心的登录, 要重新登录一次'; refuse(); return false }
+  if (denied && denied.was === was && Date.now() - denied.t < 10 * 60_000) return false
   let no = false
   for (let hop = 0; hop < 6 && at && !got; hop++) {
     const host = at.match(/^https:\/\/([\w.-]+)(?=[/?#]|$)/i)?.[1] ?? ''
@@ -420,6 +420,7 @@ async function walkMi(from: number): Promise<boolean> {
   renewed.mi = got ? '续上了登录' : '账号中心没认, 没续上'
   // 小组件和脚本不在一起跑, 途中可能在那边换了账号
   if (passOf() !== was) return false
+  denied = got ? null : { was, t: Date.now() }
   if (got) learn('mi', from, jar)
   else if (no) refuse()
   return got
@@ -608,9 +609,9 @@ const SCROLL = `window.scrollTo(0, document.documentElement.scrollHeight)
 /** 半小时内用上次的; 用户下拉也至少隔 1 分钟. 先拿到一部分时会叫 onEach */
 export async function loadOrders(id: ShopId, force = false, onEach: () => void = () => {}): Promise<void> {
   const old = cached(id)
-  // 以前存的没有店铺和价格, 早点重读一次
+  // 以前存的没有店铺和价格, 早点重读一次. 后台没续上登录的也早点试, 续得上还是要重新登录, 当场有结果
   const thin = (id === 'jd' || id === 'pdd') && !!old?.items.length && old.b !== 2 && !problems[id]
-  if (old && Date.now() - old.t < (force || thin || (id === 'pdd' && AppStorage.get(LATE_KEY)) ? 60_000 : TTL)) return
+  if (old && Date.now() - old.t < (force || thin || refused(id) || (id === 'pdd' && AppStorage.get(LATE_KEY)) ? 60_000 : TTL)) return
   delete problems[id]
   if (isStore(id) && shopState(id) === 'ok' && await directOrders(id)) return onEach()
   let quick: Parcel[] | null = id === 'jd' ? null : []

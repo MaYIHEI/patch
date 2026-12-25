@@ -7,6 +7,7 @@ import { loadWidgetData } from './widgetData'
 
 const NAME = 'ExpressPickup'
 const KEY = 'express.live'
+const IDS_KEY = 'express.live.ids'        // 放过还没收的. 首页和脚本可能同时各放一张, 只留最后记着的
 const SEEN_KEY = 'express.live.seen'      // 自动放过的取件码. 用户划掉后, 要等有新到的才再放
 const SHOW = 3
 type State = { station: string; codes: { code: string; from: string }[]; n: number }
@@ -62,7 +63,18 @@ export async function showOnLock(station: string) {
   await hideOnLock()
   const live = Activity()
   if (!await live.start(stateOf(station, loadWidgetData().items)) || !live.activityId) throw new Error('没放上去，稍后再试。')
+  Storage.set(IDS_KEY, [...ids(), live.activityId])
   Storage.set(KEY, { id: live.activityId, station, t: Date.now() })
+  await sweep()
+}
+const ids = () => (Storage.get(IDS_KEY) as string[] | null) ?? []
+/** 收掉记着的那张以外的, 只动自己放的 */
+async function sweep(more: string[] = []) {
+  const extra = [...new Set([...ids(), ...more])].filter(id => id !== saved()?.id)
+  if (!extra.length) return
+  const on = await LiveActivity.getAllActivitiesIds()
+  for (const id of extra) if (on.includes(id)) await (await LiveActivity.from(id, NAME))?.end({ station: '', codes: [], n: 0 }, { dismissTimeInterval: 0 })
+  Storage.set(IDS_KEY, ids().filter(id => !extra.includes(id)))
 }
 export const onLock = () => saved()?.station
 
@@ -70,14 +82,15 @@ export async function hideOnLock() {
   const old = saved()
   if (!old) return
   Storage.remove(KEY)
-  if ((await LiveActivity.getAllActivitiesIds()).includes(old.id)) await (await LiveActivity.from(old.id, NAME))?.end(stateOf(old.station, []), { dismissTimeInterval: 0 })
+  await sweep([old.id])
 }
 
 /** 取走一件就少一件, 取完自动收起 */
 export async function syncLock() {
-  const old = saved()
-  if (!old) return
   try {
+    await sweep()
+    const old = saved()
+    if (!old) return
     // 到时间是系统收的, 不算用户划掉, 没取的重新放
     if (!old.station && Date.now() - (old.t ?? 0) > LIFE) { Storage.remove(SEEN_KEY); return await hideOnLock() }
     const st = stateOf(old.station, loadWidgetData().items)

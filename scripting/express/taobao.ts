@@ -13,6 +13,7 @@ export const LOGIN_URL = 'https://login.m.taobao.com/login.htm'
 export const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1'
 
 const LOGIN_KEY = 'express.taobao'          // Keychain
+export const STEPS_KEY = 'express.steps'      // 各家上次读到的物流, 重开脚本后先显示, 电话打码
 const LIST_KEY = 'express.parcels'          // Storage, 只有包裹, 没有登录信息
 /** 没发货的淘宝订单. ids 是里面出现过的订单编号, 有了运单就按它换成菜鸟那条 */
 export const UNSENT_KEY = 'express.unsent'
@@ -58,7 +59,9 @@ export const loginJar = () => ({ ...current().jar })
 export const keepCookies = (jar: Jar) => save({ ...current(), jar: { ...current().jar, ...jar } })
 
 export function logout() {
+  const mine = new Set(cachedParcels()?.items.map(x => x.no))
   Keychain.remove(LOGIN_KEY)
+  AppStorage.set(STEPS_KEY, Object.fromEntries(Object.entries(AppStorage.get<Record<string, unknown>>(STEPS_KEY) ?? {}).filter(([no]) => !mine.has(no))))
   AppStorage.remove(LIST_KEY)
   AppStorage.remove(GOODS_KEY)
   AppStorage.remove(UNSENT_KEY)

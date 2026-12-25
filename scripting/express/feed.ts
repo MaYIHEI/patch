@@ -34,8 +34,15 @@ export function useFeed(): Feed {
 
 /** 重读存着的. show 包一层动画用 */
 export const reread = (show: (work: () => void) => void = work => work()) => getHomePickupsFromStore().then(sms => { const items = allItems(sms); show(() => set({ items, ready: true })) })
+// 首页和单独打开的脚本各跑各的, 靠存着的时间知道另一边改过、查过
+const SAID = 'express.changed', ASKED = 'express.asked', timeIn = (key: string) => Number(Storage.get(key)) || 0
+let said = timeIn(SAID)
 /** 哪页改了东西都叫这个: 桌面、锁屏和其他页跟着变 */
-export const changed = () => { safeRefreshWidget(); return reread() }
+export const changed = () => { said = Date.now(); Storage.set(SAID, said); safeRefreshWidget(); return reread() }
+/** 另一边改过就重读. 这边以前的出错提示也不作数了 */
+export const follow = () => { const t = timeIn(SAID); if (t !== said) { said = t; set({ errors: {} }); reread() } }
+/** 上次去各家查的时间, 不管哪边查的 */
+export const askedAt = () => timeIn(ASKED)
 
 // 一件件补很慢, 不能让下拉一直转. 上一轮没补完时接在后面
 let filling: Promise<void> = Promise.resolve(), now: Promise<void> | null = null
@@ -47,6 +54,7 @@ export function load(force = false): Promise<void> {
 /** 刚登录好: 正在读的那次没有它, 要再读一次 */
 export const loadNew = () => (now ?? Promise.resolve()).then(() => load(true))
 async function read(force: boolean) {
+  Storage.set(ASKED, Date.now())
   set({ loading: true, errors: {} })
   const failed = (from: Source) => (e: unknown) => set({ errors: { ...feed.errors, [from]: toError(e) } })
   // 各查各的, 一家出错不影响别家, 查完一家先显示一家

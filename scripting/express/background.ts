@@ -30,11 +30,11 @@ export async function lookNow(force = true, wait = 10_000) {
     if (!all.some(r => r.status === 'rejected' && !['login', 'verify', 'busy'].includes(r.reason?.kind))) { Storage.set(KEY, Date.now()); Storage.set(AGAIN, false) }
     await refreshWidgetDataCacheFromStore(true)          // 后面可能被系统停掉, 先存一次
   })
-  // 有的人只看小组件, 新包裹的图也在这里下. 淘宝的图要等商品查完才有, 所以有两次, 排队来
-  let line = lists
+  // 有的人只看小组件, 新包裹的图也在这里下. 淘宝的图要等商品查完才有, 所以不止一次, 排队来. 有一家迟迟不回话就先下别家的
+  let line: Promise<unknown> = Promise.race([lists, new Promise<void>(ok => { setTimeout(ok, 6000) }).then(() => refreshWidgetDataCacheFromStore(true))])
   const pics = () => { line = line.then(() => keepPicsSmall(loadWidgetData().tiles)).catch(quiet); return line }
   const work = Promise.allSettled([
-    pics(), refreshFollowed(force, true),
+    pics(), lists.then(pics), refreshFollowed(force, true),
     after(tb, () => refreshFollowed(force, false).catch(quiet).then(() => fillGoods(quiet)).then(() => refreshWidgetDataCacheFromStore(true)).then(pics)),
     after(quick.pdd, () => fillWays(quiet, false, ttl)), after(quick.jd, () => fillJd(quiet, false, ttl)),
     ...STORE_IDS.map((id, i) => after(quick.stores[i], () => fillStores([id], sfCovers(), quiet, quiet, false, ttl))),
