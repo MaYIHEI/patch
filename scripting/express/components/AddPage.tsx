@@ -7,7 +7,7 @@ import { keyOf, setMark } from '../parcels'
 import { cleanNo, isNo } from '../taobao'
 import { Line } from './Board'
 import { Door, newHold, opener } from './Door'
-import { idOf } from './Looks'
+import { idOf, more } from './Looks'
 import { ADDERS } from './addSms'
 
 export function AddPage() {
@@ -33,7 +33,7 @@ export function AddPage() {
       <Group title="加取件码" note="从短信、截图和照片里认，都在手机上完成，图片不上传。">
         {ADDERS.map(([title, icon, run]) => <ActionRow key={title} icon={icon} title={title} action={() => { run() }} />)}
       </Group>
-      {mine.length ? <VStack spacing={8}><Title text="关注的单号" more={`${mine.length} 件`} /><Rows left={74}>{mine.map(x => <Line key={idOf(x)} x={x} open={open} />)}</Rows></VStack> : null}
+      {mine.length ? <VStack spacing={8}><Title text="关注的单号" more={`${mine.length} 件`} /><Rows left={74} slide={mine.map(x => ({ ...more(x), swipe: more(x).swipe.map(d => ({ ...d, leave: false })) }))}>{mine.map(x => <Line key={idOf(x)} x={x} open={open} />)}</Rows></VStack> : null}
       {mine.some(x => x.group === 'done') ? <Rows><ActionRow icon="trash" title="去掉已签收的" action={() => { for (const x of mine) if (x.group === 'done') setMark(keyOf(x), { follow: false }); reread() }} /></Rows> : null}
     </Page>
   )

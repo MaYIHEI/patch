@@ -1,7 +1,7 @@
 import type { Config, PickupInfo } from "./types"
 import { extractPickupFromText, splitMessages } from "./parser"
 import { record } from "./history"
-import { allItems, asPickup, keyOf, learnCodes, pickByCode, readAt } from "./parcels"
+import { allItems, asPickup, keyOf, learnCodes, pickByCode, readAt, same } from "./parcels"
 import { announce, remind } from "./remind"
 import { learnStations } from "./stations"
 import { tilesOf, whereOf } from "./tiles"
@@ -108,6 +108,9 @@ const waiting = () => allItems(visible()).filter((x) => x.group === "pickup")
 export async function refreshWidgetDataCacheFromStore(notify = false) {
   takePicked()
   const all = allItems(visible()), here = all.filter((x) => x.group === "pickup")
+  // 平台已经签收了的, 短信里那条也算取走. 不然过一阵又变回待取, 同一个码的新短信也进不来
+  const over = visible().filter((s) => !s.picked && !here.some((x) => same(x.code, s.code))).map((s) => s.code)
+  if (over.length) save(load().map((x) => over.includes(x.code) ? { ...x, pickedAt: Date.now() } : x))
   learnStations(all)
   record(all)
   learnCodes(all)

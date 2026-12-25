@@ -20,10 +20,12 @@ export const GAP = 12             // 卡片之间
 export const PAD = 14             // 卡片内边距
 export const RADIUS = 24          // 卡片圆角
 
-/** 四种动作, 各有各的节奏, 都能被打断 */
+/** 六种动作, 各有各的节奏, 都能被打断 */
 export const MOTION = {
   move: () => Animation.smooth({ duration: 0.35 }),                  // 收走、展开、跳到某一段. 不回弹
   swap: () => Animation.spring({ duration: 0.45, bounce: 0.12 }),     // 换样式、翻样式
+  swallow: () => Animation.smooth({ duration: 0.6 }),                // 左滑到底, 卡片被吸进去
+  wobble: () => Animation.spring({ duration: 0.5, bounce: 0.55 }),    // 水滴断开, 弹一下
   draw: () => Animation.spring({ duration: 0.9, bounce: 0.1 }),       // 图形从零画出来, 只在换样式时出现
   fade: () => Animation.smooth({ duration: 0.25 }),                   // 文字淡入淡出
 }

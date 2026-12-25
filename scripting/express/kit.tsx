@@ -1,10 +1,12 @@
 // kit.tsx — 页面共用的零件: 顶上很淡的颜色 + 圆角白卡 + 行. 蓝色只给能点的和进度, 红绿橙只表示状态
 // 只给 App 页面用, 不进小组件. 颜色字号间距都从 design.ts 取
 import {
-  Button, Capsule, HStack, Image, NavigationLink, Picker, Rectangle, RoundedRectangle, ScrollView, Spacer, Text, Toggle, VStack, ZStack, gradient,
+  Button, Capsule, HStack, Image, NavigationLink, Picker, Rectangle, RoundedRectangle, ScrollView, Spacer, Text, Toggle, UnevenRoundedRectangle, VStack, ZStack, gradient, useState,
 } from 'scripting'
 import type { Color } from 'scripting'
-import { FONT, GAP, PAD, RADIUS, STATE } from './design'
+import { FONT, GAP, MOTION, PAD, RADIUS, STATE } from './design'
+import { Swipe, shut } from './swipe'
+import type { Also } from './swipe'
 
 export const ACCENT = 'systemBlue'
 export const SIDE = 16
@@ -37,37 +39,60 @@ export function Page(props: { title: string; hue?: string; bar?: any; reload?: (
       {props.behind ?? null}
       <ScrollView
         scrollIndicator="hidden"
+        onScrollPhaseChange={(_, now) => { if (now === 'interacting') shut() }}
         {...(props.reload ? { refreshable: props.reload } : {})}
         {...(props.find ? { searchable: { ...props.find, placement: 'navigationBarDrawerAlwaysDisplay' }, scrollDismissesKeyboard: 'immediately' } as any : {})}
       >
-        <Fit><VStack alignment="leading" spacing={GAP} padding={{ horizontal: SIDE, top: 6, bottom: 30 }} swipeActionsContainer>{props.children}</VStack></Fit>
+        <Fit><VStack alignment="leading" spacing={GAP} padding={{ horizontal: SIDE, top: 6, bottom: 30 }}>{props.children}</VStack></Fit>
       </ScrollView>
     </ZStack>
   )
 }
 
-/** 卡片. also 是加在卡上的左滑和长按 */
-export function Card(props: { inner?: number; also?: object; children?: any }) {
-  return (
-    <VStack alignment="leading" spacing={0} padding={props.inner ?? PAD} frame={{ maxWidth: 'infinity', alignment: 'topLeading' }} {...props.also}
+/** 卡片. also 是整张卡的左滑和长按 */
+export function Card(props: { inner?: number; also?: Also; children?: any }) {
+  const card = (
+    <VStack alignment="leading" spacing={0} padding={props.inner ?? PAD} frame={{ maxWidth: 'infinity', alignment: 'topLeading' }}
       background={<RoundedRectangle cornerRadius={RADIUS} style="continuous" fill="secondarySystemGroupedBackground" />}>{props.children}</VStack>
+  )
+  return props.also ? <Swipe also={props.also}>{card}</Swipe> : card
+}
+/** 几段拼成的一张卡. also 有值的那段能单独左滑走, 滑的时候它自己长出圆角, 上下两段跟着让开 */
+export function Stack(props: { parts: { key: string; also?: Also; line?: number; view: any }[] }) {
+  const { parts } = props, [up, setUp] = useState('')
+  const lift = (key: string) => (on: boolean) => { withAnimation(MOTION.swap(), () => setUp(was => on ? key : was === key ? '' : was)) }
+  return (
+    <VStack spacing={0}>
+      {parts.map((p, i) => {
+        const mine = up === p.key, a = !i || mine || up === parts[i - 1].key ? RADIUS : 0, b = i === parts.length - 1 || mine || up === parts[i + 1].key ? RADIUS : 0
+        const slab = (
+          <VStack alignment="leading" spacing={0} frame={{ maxWidth: 'infinity', alignment: 'topLeading' }}
+            background={<UnevenRoundedRectangle topLeadingRadius={a} topTrailingRadius={a} bottomLeadingRadius={b} bottomTrailingRadius={b} style="continuous" fill="secondarySystemGroupedBackground" />}>
+            {i && p.line !== undefined ? <VStack spacing={0} opacity={a ? 0 : 1}><Rule left={p.line} /></VStack> : null}{p.view}
+          </VStack>
+        )
+        return p.also ? <Swipe key={p.key} also={p.also} lift={lift(p.key)}>{slab}</Swipe> : <VStack key={p.key} spacing={0}>{slab}</VStack>
+      })}
+    </VStack>
   )
 }
 export const Rule = (props: { left?: number }) => <Rectangle fill="separator" frame={{ height: 0.5 }} padding={{ leading: props.left ?? 0 }} />
-/** 一行一行的卡, 中间自动加线 */
-export function Rows(props: { left?: number; children?: any }) {
-  return <Card inner={0}>{list(props.children).flatMap((row, i) => i ? [<Rule key={`rule${i}`} left={props.left ?? 52} />, row] : [row])}</Card>
+/** 一行一行的卡, 中间自动加线. slide 是每一行的左滑和长按 */
+export function Rows(props: { left?: number; slide?: (Also | undefined)[]; children?: any }) {
+  const rows = list(props.children), left = props.left ?? 52
+  if (props.slide) return <Stack parts={rows.map((row, i) => ({ key: String(row.key ?? i), also: props.slide![i], line: left, view: row }))} />
+  return <Card inner={0}>{rows.flatMap((row, i) => i ? [<Rule key={`rule${i}`} left={left} />, row] : [row])}</Card>
 }
 export const Title = (props: { text: string; more?: string }) => (
   <HStack padding={{ horizontal: 4, top: 10 }}><Text font={FONT.big} fontWeight="bold">{props.text}</Text><Spacer />{props.more ? <Text font={FONT.label} foregroundStyle="secondaryLabel" lineLimit={1}>{props.more}</Text> : null}</HStack>
 )
 export const Note = (props: { text: string; color?: Color }) => <Text font={FONT.note} foregroundStyle={props.color ?? 'secondaryLabel'} padding={{ horizontal: 4 }} frame={{ maxWidth: 'infinity', alignment: 'leading' }} fixedSize={{ horizontal: false, vertical: true }}>{props.text}</Text>
 /** 标题 + 一张卡的行 + 说明 */
-export function Group(props: { title?: string; more?: string; note?: string; inset?: number; children?: any }) {
+export function Group(props: { title?: string; more?: string; note?: string; inset?: number; slide?: (Also | undefined)[]; children?: any }) {
   return (
     <VStack alignment="leading" spacing={8}>
       {props.title ? <Title text={props.title} more={props.more} /> : null}
-      <Rows left={props.inset}>{props.children}</Rows>
+      <Rows left={props.inset} slide={props.slide}>{props.children}</Rows>
       {props.note ? <Note text={props.note} /> : null}
     </VStack>
   )

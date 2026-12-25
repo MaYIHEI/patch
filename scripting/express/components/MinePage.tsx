@@ -1,8 +1,10 @@
 // 我的: 上面是账号, 有问题的单独提出来, 下面是收了几件和两组设置
-import { Button, HStack, Image, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, Spacer, Text, VStack, ZStack, useState } from 'scripting'
-import { accounts, loadFace } from '../accounts'
+import { Button, HStack, Image, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, Spacer, Text, VStack, ZStack, useEffect, useState } from 'scripting'
+import { accounts } from '../accounts'
+import { getAvatar } from '../avatar'
+import type { Avatar, Mood } from '../avatar'
 import { FONT } from '../design'
-import { load, useFeed } from '../feed'
+import { load, reread, useFeed } from '../feed'
 import { statsOf } from '../history'
 import { ACCENT, Card, Chevron, Group, NavRow, Page, PickerRow, Rows, ToggleRow } from '../kit'
 import { keepShot, mapOf } from '../map'
@@ -24,14 +26,15 @@ import { WidgetsPage, lookName } from './WidgetsPage'
 
 const TALL = 40
 /** 整片都能点, 进账号页. 按钮是盖在上面的透明一层: 按钮里的小组件自己更新时不会重画, 环放进去就不动了 */
-function Top(props: { go: () => void; still: boolean; face: UIImage | null }) {
-  const { errors, loading } = useFeed(), all = accounts(errors), n = all.filter(a => a.state !== 'off').length, bad = all.filter(a => a.state === 'bad').length, at = readAt()
+function Top(props: { go: () => void; still: boolean; avatar: Avatar }) {
+  const { items, errors, loading, ready } = useFeed(), all = accounts(errors), n = all.filter(a => a.state !== 'off').length, bad = all.filter(a => a.state === 'bad').length, at = readAt()
+  const wait = items.filter(x => x.group === 'pickup').length, mood: Mood = bad ? 'worry' : wait || !ready ? 'happy' : items.some(x => x.group === 'moving') ? 'go' : 'sleep'
   const text = !n ? '登录购物账号' : bad ? `${n - bad} 个账号正常` : `${n} 个账号都正常`
   return (
     <ZStack>
       <VStack spacing={4} padding={{ bottom: 8 }} frame={{ maxWidth: 'infinity' }} accessibilityHidden>
         {/* 一家都没登录时, 让能登录的几家出来转 */}
-        <Ring key={n ? all.map(a => a.state).join() : 'none'} all={n ? all : all.map(a => ({ ...a, state: 'ok' as const }))} face={props.face} paused={props.still} />
+        <Ring key={`${props.avatar.id}${n ? all.map(a => a.state).join() : 'none'}`} all={n ? all : all.map(a => ({ ...a, state: 'ok' as const }))} avatar={props.avatar} mood={mood} wait={wait} paused={props.still} />
         <HStack spacing={5}><Text font={24} fontWeight="bold">{text}</Text><Image systemName="chevron.right" font={15} fontWeight="bold" foregroundStyle="tertiaryLabel" /></HStack>
         <Text font={FONT.text} foregroundStyle="secondaryLabel">{!n ? '包裹和取件码会自己出现' : loading ? '正在更新…' : at ? agoOf(at) : '还没更新过'}</Text>
       </VStack>
@@ -63,18 +66,19 @@ function Month() {
   )
 }
 export function MinePage(props: { onClose: () => void; active: boolean }) {
-  const { items, loading } = useFeed(), { cfg, change, again } = useConfig(), [open, setOpen] = useState(false), [face, setFace] = useState(loadFace)
+  const { items, loading, ready } = useFeed(), { cfg, change, again } = useConfig(), [open, setOpen] = useState(false), [avatar, setOwn] = useState(getAvatar)
+  useEffect(() => { if (!ready) reread() }, [])
   const named = people(items).filter(p => p.name), n = stations().length, sms = items.filter(x => x.from === 'sms').length
   /** 打开时先截一张, 截不了就不开. 没有在路上的件时截示例那条 */
   async function realMap(on: boolean) {
     try { await keepShot(mapOf(loadWidgetData().tiles.list) ?? mapOf(sample().tiles.list), on) } catch (e) { console.error(e); return void Dialog.alert({ title: '没打开', message: `真实地图要 Scripting PRO，还要连着网。\n${(e as Error)?.message ?? ''}` }) }
     change({ realMap: on })
   }
-  const inside = <Rectangle fill="rgba(0,0,0,0)" frame={{ width: 0, height: 0 }} navigationDestination={{ isPresented: open, onChanged: (v: boolean) => { setOpen(v); if (!v) setFace(loadFace()) }, content: <AccountsPage /> }} />
+  const inside = <Rectangle fill="rgba(0,0,0,0)" frame={{ width: 0, height: 0 }} navigationDestination={{ isPresented: open, onChanged: (v: boolean) => { setOpen(v); if (!v) setOwn(getAvatar()) }, content: <AccountsPage /> }} />
   return (
     <NavigationStack>
       <Page title="我的" onClose={props.onClose} behind={inside} reload={() => load(true)} bar={{ topBarTrailing: <Button title="全部更新" systemImage="arrow.clockwise" disabled={loading} action={() => { load(true) }} /> }}>
-        <VStack onAppear={again}><Top go={() => setOpen(true)} still={open || !props.active} face={face} /></VStack>
+        <VStack onAppear={again}><Top go={() => setOpen(true)} still={open || !props.active} avatar={avatar} /></VStack>
         <Troubles onLogin={() => setOpen(true)} />
         <Month />
         <Group title="取件">

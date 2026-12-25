@@ -29,7 +29,14 @@ export async function pickPhoto(): Promise<boolean> {
   return !!data
 }
 
-const rgb = (c: string) => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), bright = (c: string) => { const [r, g, b] = rgb(c); return (0.299 * r + 0.587 * g + 0.114 * b) / 255 }
+/** ColorPicker 给的可能是 rgba(...), 后面算明暗要 #RRGGBB */
+export const hex = (c: Color): Color => {
+  const m = String(c).match(/rgba?\(([^)]+)\)/)
+  return (m ? '#' + m[1].split(',').slice(0, 3).map(v => Math.round(Number(v)).toString(16).padStart(2, '0')).join('') : String(c).slice(0, 7)) as Color
+}
+
+const rgb = (c: string) => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16))
+export const bright = (c: string) => { const [r, g, b] = rgb(c); return (0.299 * r + 0.587 * g + 0.114 * b) / 255 }
 const fade = (c: string, a: number) => `rgba(${rgb(c).join(',')},${a})`
 /** 样式里用的颜色都从这里取 */
 export type Paint = {

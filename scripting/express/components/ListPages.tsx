@@ -10,13 +10,13 @@ import { hiddenDone } from '../shops'
 import { stationName } from '../stations'
 import { Line, sortOut } from './Board'
 import { Door, newHold, opener } from './Door'
-import { idOf } from './Looks'
+import { idOf, more } from './Looks'
 
 export function AllPage() {
   const { items } = useFeed(), [hold] = useState(newHold), [open] = useState(() => opener(hold)), [n, setN] = useState(40), done = sortOut(items).done, missing = hiddenDone()
   return (
     <Page title="已签收" behind={<Door hold={hold} />} reload={() => load(true)}>
-      {done.length ? <Rows left={74}>{done.slice(0, n).map(x => <Line key={idOf(x)} x={x} open={open} />)}</Rows> : <Empty icon="tray" title="还没有签收的" text="签收和取走的会放在这里。" />}
+      {done.length ? <Rows left={74} slide={done.slice(0, n).map(more)}>{done.slice(0, n).map(x => <Line key={idOf(x)} x={x} open={open} />)}</Rows> : <Empty icon="tray" title="还没有签收的" text="签收和取走的会放在这里。" />}
       {/* 一次画太多会卡, 滑到底再接着画 */}
       {done.length > n ? <Text key={`more${n}`} font={FONT.label} foregroundStyle="secondaryLabel" frame={{ maxWidth: 'infinity' }} padding={12} onAppear={() => setN(n + 40)}>接着显示…</Text> : null}
       {missing ? <Note text={`还有 ${missing} 件已签收的在补运单号，补到就会出现。`} /> : null}
@@ -31,7 +31,7 @@ export function SearchPage() {
   const family = people(items).filter(p => p.name && p.n), from = [...new Set<string>(items.flatMap(sourcesOf))]
   const pills: [string, string][] = [['', '全部'], ...from.map(k => [k, SOURCE_NAMES[k] ?? k] as [string, string]), ...family.map(p => [`to:${p.tail}`, p.name!] as [string, string])]
   const seen = items.filter(x => found(x, text) && (!only || (only.startsWith('to:') ? x.to === only.slice(3) : sourcesOf(x).includes(only)))), { wait, move, done } = sortOut(seen)
-  const part = (title: string, all: Item[]) => all.length ? <VStack key={title} spacing={8}><Title text={title} more={`${all.length} 件`} /><Rows left={74}>{all.slice(0, 40).map(x => <Line key={idOf(x)} x={x} open={open} />)}</Rows></VStack> : null
+  const part = (title: string, all: Item[]) => all.length ? <VStack key={title} spacing={8}><Title text={title} more={`${all.length} 件`} /><Rows left={74} slide={all.slice(0, 40).map(more)}>{all.slice(0, 40).map(x => <Line key={idOf(x)} x={x} open={open} />)}</Rows></VStack> : null
   return (
     <Page title="搜索" behind={<Door hold={hold} />} find={{ value: text, onChanged: setText, prompt: '商品、单号、驿站、取件码' }}>
       {pills.length > 2 ? <Pills all={pills} now={only} pick={setOnly} /> : null}

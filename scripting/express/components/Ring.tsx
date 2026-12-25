@@ -1,8 +1,9 @@
 // 我的页最上面: 头像外面三圈小圆点一直在转, 外圈的圆点轮流鼓成各家图标, 跟着环一起走, 把旁边的点挤开, 再缩回圆点.
 // 整个环由系统逐帧重画, 每一帧只由时间算出来, 不经过界面更新
-import { TimelineCanvas, ZStack, useState } from 'scripting'
+import { Capsule, Text, TimelineCanvas, ZStack, useState } from 'scripting'
 import { iconOf } from '../accounts'
 import type { Account } from '../accounts'
+import type { Avatar, Mood } from '../avatar'
 import { STATE } from '../design'
 import { Face } from './Logo'
 
@@ -71,7 +72,7 @@ function painter(all: Account[]) {
   }
 }
 /** all 只在第一次用, 换了登录要换 key. 进了账号页就停, 省电 */
-export function Ring(props: { all: Account[]; face: UIImage | null; paused: boolean }) {
+export function Ring(props: { all: Account[]; avatar: Avatar; mood: Mood; wait: number; paused: boolean }) {
   const [draw] = useState(() => painter(props.all))
-  return <ZStack frame={{ width: RING, height: RING }}><Face image={props.face} size={FACE} /><TimelineCanvas opaque={false} paused={props.paused} draw={draw} frame={{ width: RING, height: RING }} /></ZStack>
+  return <ZStack frame={{ width: RING, height: RING }}><Face avatar={props.avatar} size={FACE} mood={props.mood} live={!props.paused} /><TimelineCanvas opaque={false} paused={props.paused} draw={draw} frame={{ width: RING, height: RING }} />{props.wait ? <Text font={15} fontWeight="bold" foregroundStyle="white" padding={{ horizontal: 7 }} frame={{ minWidth: 26, height: 26 }} background={<Capsule fill="systemRed" />} offset={{ x: 38, y: -38 }}>{String(props.wait)}</Text> : null}</ZStack>
 }

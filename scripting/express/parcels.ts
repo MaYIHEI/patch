@@ -37,7 +37,7 @@ export function timeMs(s?: string | null): number | undefined {
   return Number.isFinite(t) ? t : undefined
 }
 
-const same = (a?: string, b?: string) => !!a && !!b && a.toUpperCase() === b.toUpperCase()
+export const same = (a?: string, b?: string) => !!a && !!b && a.toUpperCase() === b.toUpperCase()
 const differ = (a?: string, b?: string) => !!a && !!b && !same(a, b)
 const near = (a?: string, b?: string | null) => !!a && !!b && (a.includes(b) || b.includes(a))
 

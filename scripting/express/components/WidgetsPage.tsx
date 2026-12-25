@@ -3,7 +3,7 @@ import { Button, Circle, ColorPicker, HStack, Image, NavigationLink, Picker, Sli
 import type { Color } from 'scripting'
 import { FONT } from '../design'
 import { ACCENT, Group, NavRow, Note, Page, Panel, Rows, Title, ToggleRow, Wide } from '../kit'
-import { ACCENTS, BACKS, PHOTO_KEY, getLook, paintOf, pickPhoto, setDefault, setLook } from '../look'
+import { ACCENTS, BACKS, PHOTO_KEY, getLook, hex, paintOf, pickPhoto, setDefault, setLook } from '../look'
 import type { Family, Look } from '../look'
 import { STYLES, defaultOf, draw, stylesFor } from '../styles'
 import type { Kind, Style } from '../styles'
@@ -99,11 +99,6 @@ const Swatches = (props: { all: Color[]; now: Color; pick: (c: Color) => void })
     </Button>
   ))}</HStack>
 )
-/** ColorPicker 给的可能是 rgba(...), 后面算明暗要 #RRGGBB */
-const hex = (c: Color): Color => {
-  const m = String(c).match(/rgba?\(([^)]+)\)/)
-  return (m ? '#' + m[1].split(',').slice(0, 3).map(v => Math.round(Number(v)).toString(16).padStart(2, '0')).join('') : String(c).slice(0, 7)) as Color
-}
 const Own = (props: { title: string; value: Color; pick: (c: Color) => void }) => <ColorPicker title={props.title} value={props.value} supportsOpacity={false} onChanged={(c: Color) => props.pick(hex(c))} />
 const Choose = (props: { title: string; value: string; all: [string, string][]; pick: (v: string) => void }) => (
   <Picker title={props.title} labelsHidden pickerStyle="segmented" value={props.value} onChanged={(v: any) => props.pick(String(v))}>{props.all.map(([v, name]) => <Text key={v} tag={v}>{name}</Text>)}</Picker>

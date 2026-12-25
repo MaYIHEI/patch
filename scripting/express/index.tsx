@@ -1,5 +1,6 @@
 import { Navigation, Script, Intent } from "scripting"
 
+import { refreshInBackground } from "./background"
 import { calledByHome } from "./home-card"
 import { changed } from "./feed"
 import { RootTabView } from "./components/RootTabView"
@@ -54,6 +55,7 @@ async function run() {
   await refreshWidgetDataCacheFromStore()          // 先记下小组件上点过的「已取」
 
   if (calledByHome()) {
+    try { await refreshInBackground() } catch (e) { console.error(e) }          // 到了间隔才真的去查
     Script.exit()
     return
   }

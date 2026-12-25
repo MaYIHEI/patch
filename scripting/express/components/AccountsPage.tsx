@@ -1,7 +1,8 @@
 // 账号: 每家一行, 登录、更新和退出都在这里. 手机号、密码、验证码都由用户自己填
-import { Button, HStack, Image, Menu, ProgressView, Rectangle, Spacer, Text, TextField, VStack, useState } from 'scripting'
-import { BRANDS, SOON, accounts, dropFace, loadFace, pickFace } from '../accounts'
+import { Button, HStack, Image, Menu, NavigationLink, ProgressView, Rectangle, Spacer, Text, TextField, VStack, useState } from 'scripting'
+import { BRANDS, SOON, accounts } from '../accounts'
 import type { Account } from '../accounts'
+import { getAvatar } from '../avatar'
 import { FONT, STATE, ink } from '../design'
 import { fcLogout, sendCode } from '../fengchao'
 import type { FcCode } from '../fengchao'
@@ -11,6 +12,7 @@ import { ActionRow, Card, Group, Note, Page, Rows, Tag, Title, Wide } from '../k
 import { sfLogout } from '../sf'
 import { pastePdd, shopLogout } from '../shops'
 import { logout } from '../taobao'
+import { AvatarPage } from './AvatarPage'
 import { LoginPage } from './LoginPage'
 import { Face, Head, Logo } from './Logo'
 import { openInPage, openSfInPage } from './Official'
@@ -76,11 +78,10 @@ function One(props: { a: Account; busy: boolean; enter: () => void; leave: () =>
 }
 
 export function AccountsPage() {
-  const { errors, loading } = useFeed(), [note, setNote] = useState(''), [face, setFace] = useState(loadFace)
+  const { errors, loading } = useFeed(), [note, setNote] = useState(''), [avatar, setOwn] = useState(getAvatar)
   // 有自己登录页的几家. 登录好了自动退回这一页
   const [to, setTo] = useState<Source | null>(null), [open, setOpen] = useState(false)
   const order = { bad: 0, ok: 1, off: 2 }, all = accounts(errors).sort((a, b) => order[a.state] - order[b.state])
-  const pick = async () => { const v = await pickFace(); if (v) setFace(v) }
   const done = () => { HapticFeedback.notificationSuccess(); loadNew() }
   async function enter(a: Account) {
     setNote('')
@@ -96,12 +97,11 @@ export function AccountsPage() {
   const inside = <Rectangle fill="rgba(0,0,0,0)" frame={{ width: 0, height: 0 }} navigationDestination={{ isPresented: open, onChanged: (v: boolean) => setOpen(v), content: to === 'pdd' ? <PddPage onDone={within} /> : to === 'fc' ? <FengchaoPage onDone={within} /> : to ? <LoginPage onDone={within} /> : <Text>{''}</Text> }} />
   return (
     <Page title="账号" behind={inside} bar={{ topBarTrailing: <Button title="全部更新" systemImage="arrow.clockwise" disabled={loading} action={() => { load(true) }} /> }}>
-      <VStack spacing={10} padding={{ bottom: 4 }} frame={{ maxWidth: 'infinity' }}>
-        <Button buttonStyle="plain" action={pick}><Face image={face} size={84} /></Button>
-        <HStack spacing={8}><Button buttonStyle="plain" action={pick}><Tag text={face ? '换头像' : '选头像'} /></Button>{face ? <Button buttonStyle="plain" action={() => { dropFace(); setFace(null) }}><Tag text="去掉" /></Button> : null}</HStack>
-      </VStack>
+      <NavigationLink destination={<AvatarPage onChanged={setOwn} />} buttonStyle="plain">
+        <VStack spacing={10} padding={{ bottom: 4 }} frame={{ maxWidth: 'infinity' }} contentShape="rect"><Face avatar={avatar} size={84} /><Tag text="换头像" /></VStack>
+      </NavigationLink>
       <Rows left={68}>{all.map(a => <One key={a.id} a={a} busy={loading} enter={() => { enter(a) }} leave={() => { leave(a) }} />)}</Rows>
-      <Note text={note || '登录信息只存在这台设备的钥匙串里，只发给各自的平台。头像也只存在这里。'} color={note ? ink(STATE.warn) : undefined} />
+      <Note text={note || '登录信息只存在这台设备的钥匙串里，只发给各自的平台。'} color={note ? ink(STATE.warn) : undefined} />
       <Title text="即将支持" />
       <Card><HStack>{SOON.map(s => <VStack key={s.name} spacing={7} frame={{ maxWidth: 'infinity' }}><Logo a={s} size={50} /><Text font={FONT.label} fontWeight="medium" foregroundStyle="secondaryLabel">{s.name}</Text></VStack>)}</HStack></Card>
     </Page>

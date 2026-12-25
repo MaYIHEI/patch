@@ -7,6 +7,7 @@ import { askedAt, follow, SOURCES, load, reread, stateOf, useFeed } from '../fee
 import type { Source } from '../feed'
 import { ACCENT, Backdrop, Card, Empty, Fit, SIDE, Wide } from '../kit'
 import { readAt, stay } from '../parcels'
+import { shut } from '../swipe'
 import { agoOf } from '../words'
 import { Board, Counts, sortOut } from './Board'
 import type { Act } from './Board'
@@ -49,7 +50,12 @@ export function HomePage(props: { onClose?: () => void; first?: string; home?: {
   useEffect(() => { reread(); if (!props.home) load() }, [])
   // 首页一直开着, 切回来和重新打开 App 时再看一次. 五分钟内查过的只重读存着的, 没查成时也不会一直敲
   useEffect(() => {
-    if (!props.home) return
+    if (!props.home) {
+      // 回到前台时, 小组件上点过「取到了」的跟着变
+      const back = (p: string) => { if (p === 'active') refreshWidgetDataCacheFromStore().then(() => reread()) }
+      AppEvents.scenePhase.addListener(back)
+      return () => { AppEvents.scenePhase.removeListener(back) }
+    }
     let soon = 0, eye = 0
     const look = (wait = 0) => {
       refreshWidgetDataCacheFromStore().then(() => reread())
@@ -77,8 +83,8 @@ export function HomePage(props: { onClose?: () => void; first?: string; home?: {
       }}>
         <Backdrop />
         <Door hold={hold} />
-        <ScrollViewReader>{reader => { top.current = () => withAnimation(MOTION.move(), () => reader.scrollTo('head', 'top')); return <ScrollView scrollIndicator="hidden" refreshable={() => load(true)}>
-          <Fit><VStack alignment="leading" spacing={GAP} padding={{ horizontal: SIDE, bottom: 30 }} swipeActionsContainer>
+        <ScrollViewReader>{reader => { top.current = () => withAnimation(MOTION.move(), () => reader.scrollTo('head', 'top')); return <ScrollView scrollIndicator="hidden" onScrollPhaseChange={(_, now) => { if (now === 'interacting') shut() }} refreshable={() => load(true)}>
+          <Fit><VStack alignment="leading" spacing={GAP} padding={{ horizontal: SIDE, bottom: 30 }}>
             <VStack key="head" alignment="leading" spacing={3} padding={{ horizontal: 4, bottom: 4 }}>
               <Text font={FONT.text} fontWeight="semibold" foregroundStyle={ACCENT}>{hello}</Text>
               <Text font={30} fontWeight="bold" contentTransition="numericText">{head}</Text>

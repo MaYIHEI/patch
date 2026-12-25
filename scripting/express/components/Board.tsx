@@ -3,7 +3,7 @@ import { Button, Circle, HStack, Image, Menu, RoundedRectangle, ScrollView, Spac
 import { FONT, GAP } from '../design'
 import { hideOnLock, onLock, showOnLock } from '../live_activity'
 import { changed } from '../feed'
-import { ACCENT, Card, Rows, Rule, Soft, Title } from '../kit'
+import { ACCENT, Card, Rows, Rule, Soft, Stack, Title } from '../kit'
 import { byStation, stage, stay, timeMs } from '../parcels'
 import type { Item } from '../parcels'
 import { seenTrace } from '../shops'
@@ -28,7 +28,7 @@ function Pickup(props: { x: Item; act: Act; station: string }) {
   const { x, act } = props, [gone, setGone] = useState(false)
   const done = () => { if (gone) return; HapticFeedback.notificationSuccess(); setGone(true); setTimeout(() => take([x]), 380) }
   return (
-    <HStack spacing={12} padding={{ horizontal: 14, vertical: 6 }} contentShape="rect" {...more(x)}>
+    <HStack spacing={12} padding={{ horizontal: 14, vertical: 9 }} contentShape="rect">
       <Button buttonStyle="plain" action={() => act.open(x)}><Picture item={x} size={56} /></Button>
       <Button buttonStyle="plain" action={() => x.code ? showCodes(props.station, [x]) : act.open(x)}>
         <HStack contentShape="rect"><VStack alignment="leading" spacing={0}>
@@ -51,38 +51,39 @@ function Station(props: { s: ReturnType<typeof byStation>[number]; act: Act }) {
   async function takeAll() {
     if (await Dialog.confirm({ title: `${s.items.length} 件都取走了？`, message: s.name, confirmLabel: '都取走了', cancelLabel: '取消' })) take(s.items)
   }
-  return (
-    <Card inner={0}>
-      <VStack alignment="leading" spacing={6} padding={{ top: 8, bottom: 14 }}>
-        <HStack spacing={8} padding={{ leading: 14, trailing: 6 }}>
-          <Image systemName={boxes.length ? 'cabinet.fill' : 'storefront.fill'} font={16} foregroundStyle={ACCENT} />
-          <VStack alignment="leading" spacing={1}>
-            <Text font={FONT.text} fontWeight="semibold" lineLimit={1}>{s.name}</Text>
-            <HStack spacing={5} font={FONT.note}>
-              {late ? <Text fontWeight="medium" foregroundStyle={late.color}>{late.days ? `放了 ${late.days} 天` : '今天到'}</Text> : null}
-              {late && shop ? <Text foregroundStyle="tertiaryLabel">·</Text> : null}
-              {shop ? <Text foregroundStyle={shop.shut ? 'systemOrange' : 'secondaryLabel'} lineLimit={1}>{shop.text}</Text> : null}
-            </HStack>
-          </VStack>
-          <Spacer minLength={4} />
-          <Menu menuStyle="button" buttonStyle="plain" fixedSize label={<Image systemName="ellipsis" font={17} foregroundStyle="secondaryLabel" frame={{ width: 44, height: 40 }} contentShape="rect" />}>
-            {coded.length ? <Button title={locked ? '从锁屏拿掉' : '放到锁屏'} systemImage="lock.iphone" action={lock} /> : null}
-            {coded.length ? <Button title="复制取件码" systemImage="doc.on.doc" action={() => copy(coded.map(x => x.code).join('、'))} /> : null}
-            {s.id ? <Button title="驿站资料" systemImage="storefront" action={() => act.station(s.id!)} /> : null}
-            <Button title="全部已取" systemImage="checkmark" action={takeAll} />
-          </Menu>
-        </HStack>
-        {s.items.map(x => <Pickup key={idOf(x)} x={x} act={act} station={s.name} />)}
-        <HStack spacing={8} padding={{ horizontal: 14, top: 4 }}>
-          {boxes.length === 1 && s.items.length === 1 && !boxes[0].box!.fee ? <Soft icon="lock.open.fill" name="远程打开柜门" full main act={() => { unlock(boxes[0]) }} />
-            : coded.length ? <Soft icon="rectangle.stack.fill" name={coded.length > 1 ? '一起出示' : '出示取件码'} full main act={() => { showCodes(s.name, coded) }} /> : <Spacer />}
-          {s.id ? <Soft icon="location.fill" name="导航" act={() => goTo(info)} /> : null}
-          {info.tel ? <Soft icon="phone.fill" name="打给驿站" act={() => callUp(info.tel!)} /> : null}
-          {coded.length ? <Soft icon="square.and.arrow.up" name="发给家人" act={() => { ShareSheet.present([share]) }} /> : null}
+  const head = (
+    <HStack spacing={8} padding={{ leading: 14, trailing: 6, top: 8, bottom: 3 }}>
+      <Image systemName={boxes.length ? 'cabinet.fill' : 'storefront.fill'} font={16} foregroundStyle={ACCENT} />
+      <VStack alignment="leading" spacing={1}>
+        <Text font={FONT.text} fontWeight="semibold" lineLimit={1}>{s.name}</Text>
+        <HStack spacing={5} font={FONT.note}>
+          {late ? <Text fontWeight="medium" foregroundStyle={late.color}>{late.days ? `放了 ${late.days} 天` : '今天到'}</Text> : null}
+          {late && shop ? <Text foregroundStyle="tertiaryLabel">·</Text> : null}
+          {shop ? <Text foregroundStyle={shop.shut ? 'systemOrange' : 'secondaryLabel'} lineLimit={1}>{shop.text}</Text> : null}
         </HStack>
       </VStack>
-    </Card>
+      <Spacer minLength={4} />
+      <Menu menuStyle="button" buttonStyle="plain" fixedSize label={<Image systemName="ellipsis" font={17} foregroundStyle="secondaryLabel" frame={{ width: 44, height: 40 }} contentShape="rect" />}>
+        {coded.length ? <Button title={locked ? '从锁屏拿掉' : '放到锁屏'} systemImage="lock.iphone" action={lock} /> : null}
+        {coded.length ? <Button title="复制取件码" systemImage="doc.on.doc" action={() => copy(coded.map(x => x.code).join('、'))} /> : null}
+        {s.id ? <Button title="驿站资料" systemImage="storefront" action={() => act.station(s.id!)} /> : null}
+        <Button title="全部已取" systemImage="checkmark" action={takeAll} />
+      </Menu>
+    </HStack>
   )
+  const foot = (
+    <HStack spacing={8} padding={{ horizontal: 14, top: 7, bottom: 14 }}>
+      {boxes.length === 1 && s.items.length === 1 && !boxes[0].box!.fee ? <Soft icon="lock.open.fill" name="远程打开柜门" full main act={() => { unlock(boxes[0]) }} />
+        : coded.length ? <Soft icon="rectangle.stack.fill" name={coded.length > 1 ? '一起出示' : '出示取件码'} full main act={() => { showCodes(s.name, coded) }} /> : <Spacer />}
+      {s.id ? <Soft icon="location.fill" name="导航" act={() => goTo(info)} /> : null}
+      {info.tel ? <Soft icon="phone.fill" name="打给驿站" act={() => callUp(info.tel!)} /> : null}
+      {coded.length ? <Soft icon="square.and.arrow.up" name="发给家人" act={() => { ShareSheet.present([share]) }} /> : null}
+    </HStack>
+  )
+  // 只有一件时整张卡一起滑, 有几件时滑哪件走哪件
+  const rows = s.items.map(x => ({ key: idOf(x), also: more(x), view: <Pickup x={x} act={act} station={s.name} /> }))
+  if (rows.length === 1) return <Card inner={0} also={rows[0].also}>{head}{rows[0].view}{foot}</Card>
+  return <Stack parts={[{ key: 'head', view: head }, ...rows, { key: 'foot', view: foot }]} />
 }
 
 /** 今天送的 */
@@ -162,7 +163,7 @@ function Star(props: { x: Item; act: Act }) {
 export function Way(props: { x: Item; open: (x: Item) => void }) {
   const { x } = props, at = whereOf(x), guess = guessOf(seenTrace(x)?.eta ?? x.eta)
   return (
-    <Button buttonStyle="plain" action={() => props.open(x)} {...more(x)}>
+    <Button buttonStyle="plain" action={() => props.open(x)}>
       <VStack spacing={12} padding={14} contentShape="rect">
         <HStack spacing={14} alignment="top">
           <Picture item={x} size={60} />
@@ -182,7 +183,7 @@ export function Way(props: { x: Item; open: (x: Item) => void }) {
 export function Line(props: { x: Item; open: (x: Item) => void }) {
   const { x } = props
   return (
-    <Button buttonStyle="plain" action={() => props.open(x)} {...more(x)}>
+    <Button buttonStyle="plain" action={() => props.open(x)}>
       <HStack spacing={12} padding={{ horizontal: 14, vertical: 11 }} contentShape="rect">
         <Picture item={x} size={48} />
         <VStack alignment="leading" spacing={2}><Text font={FONT.text} fontWeight="medium" lineLimit={1}>{nameOf(x)}</Text><Text font={FONT.label} foregroundStyle="secondaryLabel" lineLimit={1}>{[x.group === 'pickup' && x.code, x.status, x.company].filter(Boolean).join(' · ')}</Text></VStack>
@@ -233,7 +234,7 @@ export function Board(props: { items: Item[]; act: Act }) {
       {star ? <Star key={`star-${idOf(star)}`} x={star} act={act} /> : null}
       {way.length ? <VStack key="rest" spacing={GAP}>
         <Title text="在路上" more={`${way.length} 件`} />
-        <Rows left={14}>{way.map(x => <Way key={idOf(x)} x={x} open={act.open} />)}</Rows>
+        <Rows left={14} slide={way.map(more)}>{way.map(x => <Way key={idOf(x)} x={x} open={act.open} />)}</Rows>
       </VStack> : null}
       {done.length ? <VStack key="done"><Done items={done} act={act} /></VStack> : null}
     </VStack>

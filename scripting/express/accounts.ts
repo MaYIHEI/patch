@@ -1,4 +1,4 @@
-// 各家账号的名字、颜色和现在的状态, 还有头像. 头像从相册选, 缩小后只存在这台设备
+// 各家账号的名字、颜色和现在的状态
 import { Script } from 'scripting'
 import { SOURCES, stateOf, timeOf } from './feed'
 import type { Source } from './feed'
@@ -26,14 +26,3 @@ export const accounts = (errors: Partial<Record<Source, ParcelError>> = {}): Acc
   return { ...BRANDS[id], id, state: bad ? 'bad' : state === 'ok' ? 'ok' : 'off',
     say: bad ? e?.kind === 'verify' ? '要去官方页面验证一下' : '登录过期了，看不到新包裹' : state !== 'ok' ? BRANDS[id].has : e ? '这次没更新上' : at ? agoOf(at) : '已登录' }
 })
-
-const FACE = 'express.face'
-export const loadFace = () => { const d = Storage.getData(FACE); return d ? UIImage.fromData(d) : null }
-export async function pickFace() {
-  const [img] = await Photos.pickPhotos(1) ?? []
-  if (!img) return null
-  const k = Math.min(1, 480 / Math.min(img.width, img.height)), small = img.preparingThumbnail({ width: Math.round(img.width * k), height: Math.round(img.height * k) }) ?? img, data = small.toJPEGData(0.85)
-  if (data) Storage.setData(FACE, data)
-  return small
-}
-export const dropFace = () => Storage.remove(FACE)

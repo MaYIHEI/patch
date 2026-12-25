@@ -4,6 +4,7 @@ import { clearPickedInStore, deleteHomePickupInStore, getHomePickupsFromStore, m
 import { FONT } from '../design'
 import { changed, useFeed } from '../feed'
 import { ACCENT, ActionRow, Card, Empty, Group, Page, Title, Note } from '../kit'
+import type { Also } from '../swipe'
 import type { PickupInfo } from '../types'
 import { ago } from '../utils'
 import { ADDERS } from './addSms'
@@ -16,22 +17,24 @@ const STEPS = [
   '有的短信写「取货」或「提货」，照样再建一个',
 ]
 
-function Row(props: { item: PickupInfo; toggle: () => void; remove: () => void }) {
+type RowProps = { item: PickupInfo; toggle: () => void; remove: () => void }
+const slideOf = ({ item: x, toggle, remove }: RowProps): Also => ({
+  full: true,
+  swipe: [
+    { name: x.picked ? '还没取' : '已取走', icon: x.picked ? 'arrow.uturn.backward' : 'checkmark', tint: x.picked ? 'systemOrange' : 'systemGreen', go: toggle, leave: true },
+    { name: '删除', icon: 'trash', tint: 'systemRed', go: remove },
+  ],
+  contextMenu: { menuItems: (
+    <MenuGroup>
+      <Button title="复制取件码" systemImage="doc.on.doc" action={() => { Pasteboard.setString(x.code) }} />
+      <Button title="删除" systemImage="trash" role="destructive" action={remove} />
+    </MenuGroup>
+  ) },
+})
+function Row(props: RowProps) {
   const x = props.item
   return (
-    <HStack
-      spacing={12} padding={{ horizontal: 14, vertical: 11 }} contentShape="rect"
-      trailingSwipeActions={{ allowsFullSwipe: true, actions: [
-        <Button title={x.picked ? '还没取' : '已取走'} systemImage={x.picked ? 'arrow.uturn.backward' : 'checkmark'} tint="systemGreen" action={props.toggle} />,
-        <Button title="删除" systemImage="trash" role="destructive" action={props.remove} />,
-      ] }}
-      contextMenu={{ menuItems: (
-        <MenuGroup>
-          <Button title="复制取件码" systemImage="doc.on.doc" action={() => { Pasteboard.setString(x.code) }} />
-          <Button title="删除" systemImage="trash" role="destructive" action={props.remove} />
-        </MenuGroup>
-      ) }}
-    >
+    <HStack spacing={12} padding={{ horizontal: 14, vertical: 11 }} contentShape="rect">
       <VStack alignment="leading" spacing={3}>
         <Text font={24} fontWeight="bold" fontDesign="rounded" foregroundStyle={x.picked ? 'tertiaryLabel' : 'label'} lineLimit={1}>{x.code}</Text>
         <Text font={13} foregroundStyle="secondaryLabel" lineLimit={2}>{[x.courier || '快递包裹', x.snippet].filter(Boolean).join(' · ')}</Text>
@@ -49,13 +52,12 @@ export function SmsPage() {
   const { items: feed } = useFeed(), [items, setItems] = useState<PickupInfo[]>([])
   useEffect(() => { getHomePickupsFromStore().then(setItems) }, [feed])
   const act = (job: () => Promise<unknown>) => async () => { await job(); changed() }, pending = items.filter(x => !x.picked), picked = items.filter(x => x.picked)
-  const rows = (list: PickupInfo[]) => list.map(x => (
-    <Row key={x.code} item={x} toggle={act(() => (HapticFeedback.notificationSuccess(), x.picked ? unmarkPickedInStore : markPickedInStore)(x.code))} remove={act(() => deleteHomePickupInStore(x.code))} />
-  ))
+  const propsOf = (x: PickupInfo): RowProps => ({ item: x, toggle: act(() => (HapticFeedback.notificationSuccess(), x.picked ? unmarkPickedInStore : markPickedInStore)(x.code)), remove: act(() => deleteHomePickupInStore(x.code)) })
+  const rows = (list: PickupInfo[]) => list.map(x => <Row key={x.code} {...propsOf(x)} />), slides = (list: PickupInfo[]) => list.map(x => slideOf(propsOf(x)))
   return (
     <Page title="取件短信" bar={{ topBarTrailing: <Menu title="添加" systemImage="plus">{ADDERS.map(([title, icon, run]) => <Button key={title} title={title} systemImage={icon} action={() => { run() }} />)}</Menu> }}>
-      {pending.length ? <Group title="待取" more={`${pending.length} 件`} inset={14}>{rows(pending)}</Group> : null}
-      {picked.length ? <Group title="刚取走" inset={14} note="一小时后不再显示。">{[...rows(picked), <ActionRow key="clear" icon="trash" title="现在就清掉" action={act(clearPickedInStore)} />]}</Group> : null}
+      {pending.length ? <Group title="待取" more={`${pending.length} 件`} inset={14} slide={slides(pending)}>{rows(pending)}</Group> : null}
+      {picked.length ? <Group title="刚取走" inset={14} slide={slides(picked)} note="一小时后不再显示。">{[...rows(picked), <ActionRow key="clear" icon="trash" title="现在就清掉" action={act(clearPickedInStore)} />]}</Group> : null}
       {items.length ? null : <Empty icon="message" title="没有短信取件码" text="按下面设好以后，收到取件短信会自动进来，不用打开这里。" />}
       <Title text="自动导入" />
       <Card inner={18}><VStack alignment="leading" spacing={14}>{STEPS.map((s, i) => (

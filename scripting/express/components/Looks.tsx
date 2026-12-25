@@ -7,6 +7,7 @@ import { ACCENT, Backdrop, Wide } from '../kit'
 import { STAGES, keyOf, setMark, stage } from '../parcels'
 import type { Item } from '../parcels'
 import { personOf } from '../people'
+import type { Also, Do } from '../swipe'
 import { plain } from '../words'
 
 /** 短信里的没有编号, 用取件码 */
@@ -81,21 +82,20 @@ export async function writeNote(key: string, now?: string) {
 }
 export const copy = (text: string) => { HapticFeedback.selection(); Pasteboard.setString(text) }
 
-type Can = [title: string, icon: string, tint: 'systemGreen' | 'systemBlue' | 'systemOrange' | 'systemGray', act: () => void]
 /** 一件能做的事. 左滑和长按用同一份, 第一个是主要的 */
-const cans = (x: Item): Can[] => {
-  const all: Can[] = []
-  if (x.group === 'done') { if (x.picked) all.push(['还没取', 'arrow.uturn.backward', 'systemOrange', () => { putBack(x) }]) }
-  else all.push([x.group === 'pickup' ? '已取走' : '已收到', 'checkmark', 'systemGreen', () => { take([x]) }])
-  if (x.group === 'pickup' && x.code) all.push(['复制码', 'doc.on.doc', 'systemBlue', () => copy(x.code!)])
-  else if (x.no) all.push(['复制单号', 'doc.on.doc', 'systemBlue', () => copy(x.no)])
-  if (keyOf(x)) all.push(['备注', 'square.and.pencil', 'systemGray', () => { writeNote(keyOf(x), x.note) }])
+const cans = (x: Item): Do[] => {
+  const all: Do[] = []
+  if (x.group === 'done') { if (x.picked) all.push({ name: '还没取', icon: 'arrow.uturn.backward', tint: 'systemOrange', go: () => { putBack(x) }, leave: true }) }
+  else all.push({ name: x.group === 'pickup' ? '已取走' : '已收到', icon: 'checkmark', tint: 'systemGreen', go: () => { take([x]) }, leave: true })
+  if (x.group === 'pickup' && x.code) all.push({ name: '复制码', icon: 'doc.on.doc', tint: 'systemBlue', go: () => copy(x.code!) })
+  else if (x.no) all.push({ name: '复制单号', icon: 'doc.on.doc', tint: 'systemBlue', go: () => copy(x.no) })
+  if (keyOf(x)) all.push({ name: '备注', icon: 'square.and.pencil', tint: 'systemGray', go: () => { writeNote(keyOf(x), x.note) } })
   return all
 }
-/** 左滑 (iOS 27) 和长按. 划到底等于取走, 已签收的不让一下划到底, 免得误放 */
-export const more = (x: Item) => ({
-  trailingSwipeActions: { allowsFullSwipe: x.group !== 'done', actions: cans(x).map(([title, icon, tint, go]) => <Button key={title} title={title} systemImage={icon} tint={tint} action={go} />) },
-  contextMenu: { menuItems: <Group>{cans(x).map(([title, icon, , go]) => <Button key={title} title={title} systemImage={icon} action={go} />)}</Group> },
+/** 左滑和长按. 划到底等于取走, 已签收的不让一下划到底, 免得误放 */
+export const more = (x: Item): Also => ({
+  swipe: cans(x), full: x.group !== 'done',
+  contextMenu: { menuItems: <Group>{cans(x).map(d => <Button key={d.name} title={d.name} systemImage={d.icon} action={d.go} />)}</Group> },
 })
 
 /** 整屏大字, 给店员看. 一个驿站有几件就一起列出来 */
