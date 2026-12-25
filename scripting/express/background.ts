@@ -32,7 +32,8 @@ export async function lookNow(force = true, wait = 10_000) {
   })
   // 有的人只看小组件, 新包裹的图也在这里下. 淘宝的图要等商品查完才有, 所以不止一次, 排队来. 有一家迟迟不回话就先下别家的
   let line: Promise<unknown> = Promise.race([lists, new Promise<void>(ok => { setTimeout(ok, 6000) }).then(() => refreshWidgetDataCacheFromStore(true))])
-  const pics = () => { line = line.then(() => keepPicsSmall(loadWidgetData().tiles)).catch(quiet); return line }
+  const tried = new Set<string>()          // 这一轮试过的, 存不下也不再下
+  const pics = () => { line = line.then(() => keepPicsSmall(loadWidgetData().tiles, tried)).catch(quiet); return line }
   const work = Promise.allSettled([
     pics(), lists.then(pics), refreshFollowed(force, true),
     after(tb, () => refreshFollowed(force, false).catch(quiet).then(() => fillGoods(quiet)).then(() => refreshWidgetDataCacheFromStore(true)).then(pics)),

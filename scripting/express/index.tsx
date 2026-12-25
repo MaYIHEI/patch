@@ -1,6 +1,7 @@
 import { Navigation, Script, Intent } from "scripting"
 
 import { calledByHome } from "./home-card"
+import { changed } from "./feed"
 import { RootTabView } from "./components/RootTabView"
 import { INTENT_DATA_KEY, handleAnyData, safeRefreshWidget } from "./utils"
 import { refreshWidgetDataCacheFromStore } from "./dataStore"
@@ -70,6 +71,7 @@ async function run() {
     for (const text of incomingTexts) {
       total += await handleAnyData(text)
     }
+    changed()          // 开着的首页也跟着变
     await safeRefreshWidget()
     Script.exit(total > 0 ? `成功导入 ${total} 条取件码` : "没有新的取件码")
     return

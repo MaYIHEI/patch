@@ -64,7 +64,7 @@ export function allItems(sms: PickupInfo[]): Item[] {
   // 菜鸟按手机号收集, 京东和拼多多寄来的里面也可能有, 京东和拼多多也会发顺丰. 同一件只留一条, 缺的互相补
   const shops = shopParcels()
   // 淘宝、顺丰登录过期后, 存着的状态不会再变, 不能盖住别家的. 到站了的, 说不清谁新就还算到站
-  const stale = new Set(loginState() === 'ok' ? [] : items), renew = (twin: Item, x: Parcel) => { if ((stale.has(twin) || (twin.shop === 'sf' && sfState() !== 'ok')) && twin.group !== 'done' && !(twin.group === 'pickup' && x.group === 'moving' && !(x.time && twin.time)) && x.last && !(x.time && twin.time && x.time < twin.time)) Object.assign(twin, { group: x.group, status: x.status, last: x.last, time: x.time, eta: x.eta, code: x.code ?? twin.code, station: x.station ?? twin.station }) }
+  const stale = new Set(loginState() === 'ok' ? [] : items), renew = (twin: Item, x: Parcel) => { if ((stale.has(twin) || (twin.shop === 'sf' && sfState() !== 'ok')) && twin.group !== 'done' && !(twin.group === 'pickup' && (x.group === 'moving' ? !(timeMs(x.time) && timeMs(twin.time)) : x.group === 'done' && left(x))) && x.last && !(timeMs(x.time)! < timeMs(twin.time)!)) Object.assign(twin, { group: x.group, status: x.status, last: x.last, time: x.time, eta: x.eta, code: x.code ?? twin.code, station: x.station ?? twin.station }) }
   for (const x of [...shops, ...sfParcels()]) {
     const twin = x.no ? items.find(y => same(y.no, x.no)) : undefined
     if (twin) add(twin, x)

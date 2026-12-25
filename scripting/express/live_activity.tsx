@@ -73,8 +73,11 @@ async function sweep(more: string[] = []) {
   const extra = [...new Set([...ids(), ...more])].filter(id => id !== saved()?.id)
   if (!extra.length) return
   const on = await LiveActivity.getAllActivitiesIds()
-  for (const id of extra) if (on.includes(id)) await (await LiveActivity.from(id, NAME))?.end({ station: '', codes: [], n: 0 }, { dismissTimeInterval: 0 })
-  Storage.set(IDS_KEY, ids().filter(id => !extra.includes(id)))
+  const kept: string[] = []
+  for (const id of extra) if (on.includes(id)) {
+    try { await (await LiveActivity.from(id, NAME))?.end({ station: '', codes: [], n: 0 }, { dismissTimeInterval: 0 }) } catch (e) { console.error(e); kept.push(id) }          // 没收掉的下次再收, 不耽误别的
+  }
+  Storage.set(IDS_KEY, [...ids().filter(id => !extra.includes(id)), ...kept])
 }
 export const onLock = () => saved()?.station
 

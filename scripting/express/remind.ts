@@ -63,8 +63,8 @@ export function remind(items: PickupInfo[]): Promise<void> {
 
 const SEEN_KEY = 'express.seen'
 /** 比上次多出来的待取件. 后台查到新的才通知; 在 App 里看到的只记下 */
-export async function announce(items: { key: string; info: PickupInfo }[], notify: boolean) {
-  const seen = Storage.get(SEEN_KEY) as string[] | null, ids = (x: { key: string; info: PickupInfo }) => [x.key, x.info.code].filter(Boolean)
+export async function announce(items: { key: string; no: string; info: PickupInfo }[], notify: boolean) {
+  const seen = Storage.get(SEEN_KEY) as string[] | null, ids = (x: { key: string; no: string; info: PickupInfo }) => [x.key, x.no, x.info.code].filter(Boolean)
   Storage.set(SEEN_KEY, items.flatMap(ids))
   const fresh = items.filter(x => ids(x).length && !ids(x).some(id => seen?.includes(id))).map(x => x.info)
   if (!notify || !seen || !fresh.length) return

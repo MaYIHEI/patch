@@ -119,5 +119,5 @@ export async function refreshWidgetDataCacheFromStore(notify = false) {
     parcelsAt: readAt(),
   })
   await remind(items)
-  await announce(here.map((x, i) => ({ key: keyOf(x), info: items[i] })), notify)
+  await announce(here.map((x, i) => ({ key: keyOf(x), no: x.no, info: items[i] })), notify)
 }

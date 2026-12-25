@@ -94,10 +94,11 @@ function shrink(img: UIImage, key: string, side: number) {
   if (data) Storage.setData(key, data)
 }
 /** 小组件自己补图. 它的内存只有 30MB 左右, 用超了会被系统关掉, 所以一张张来, 解开以后占不到剩下的三分之一才解. 先补小图, 再补大图 */
-export async function keepPicsSmall(tiles: Pics): Promise<void> {
+export async function keepPicsSmall(tiles: Pics, tried: Set<string>): Promise<void> {
   const { urls, bigs } = wanted(tiles)
   for (const [url, key, side] of [...urls.map(u => [u, picKey(u), SMALL] as const), ...bigs.map(u => [bigUrl(u), picKey(u, true), BIG] as const)]) {
-    if (!/^https:/.test(url) || Storage.contains(key)) continue
+    if (!/^https:/.test(url) || Storage.contains(key) || tried.has(key)) continue
+    tried.add(key)
     const img = await Promise.race([fetched(url), new Promise<null>(ok => { setTimeout(() => ok(null), 4000) })])
     try { if (img && img.width * img.height * 4 < Device.availableMemory / 3) shrink(img, key, side) } catch (e) { console.error(e) }
   }

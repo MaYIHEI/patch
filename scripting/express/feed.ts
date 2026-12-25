@@ -39,9 +39,16 @@ const SAID = 'express.changed', ASKED = 'express.asked', timeIn = (key: string) 
 let said = timeIn(SAID)
 /** 哪页改了东西都叫这个: 桌面、锁屏和其他页跟着变 */
 export const changed = () => { said = Date.now(); Storage.set(SAID, said); safeRefreshWidget(); return reread() }
-/** 另一边改过就重读. 这边以前的出错提示也不作数了 */
-export const follow = () => { const t = timeIn(SAID); if (t !== said) { said = t; set({ errors: {} }); reread() } }
-/** 上次去各家查的时间, 不管哪边查的 */
+/** 另一边改过就重读. 要重新登录的看存着的状态就够, 其他出错提示等那家后来查成了才去掉 */
+export const follow = () => {
+  const t = timeIn(SAID)
+  if (t === said) return
+  said = t
+  set({ errors: Object.fromEntries(Object.entries(feed.errors).filter(([id, e]) => e.kind !== 'login' && timeOf(id as Source) <= wrong)) })
+  reread()
+}
+let wrong = 0            // 最近一次出错的时间
+/** 上次去各家查的时间, 不管哪边查的. 没查完、没连上的记早四分钟, 过一分钟就能再查 */
 export const askedAt = () => timeIn(ASKED)
 
 // 一件件补很慢, 不能让下拉一直转. 上一轮没补完时接在后面
@@ -54,9 +61,10 @@ export function load(force = false): Promise<void> {
 /** 刚登录好: 正在读的那次没有它, 要再读一次 */
 export const loadNew = () => (now ?? Promise.resolve()).then(() => load(true))
 async function read(force: boolean) {
-  Storage.set(ASKED, Date.now())
+  const early = () => Storage.set(ASKED, Date.now() - 4 * 60_000)
+  early()
   set({ loading: true, errors: {} })
-  const failed = (from: Source) => (e: unknown) => set({ errors: { ...feed.errors, [from]: toError(e) } })
+  const failed = (from: Source) => (e: unknown) => { wrong = Date.now(); set({ errors: { ...feed.errors, [from]: toError(e) } }) }
   // 各查各的, 一家出错不影响别家, 查完一家先显示一家
   await Promise.all([
     (async () => { if (loginState() !== 'none') await loadParcels(force).then(() => { again(); return loadUnsent(force) }).catch(failed('taobao')); await refreshFollowed(force) })().catch(failed('taobao')).then(again),
@@ -64,6 +72,8 @@ async function read(force: boolean) {
     loadBills(force).catch(failed('sf')).then(again),
     loadBoxes(force).catch(failed('fc')).then(again),
   ])
+  if (Object.values(feed.errors).some(e => e.kind === 'net')) early()
+  else Storage.set(ASKED, Date.now())
   await refreshWidgetDataCacheFromStore()
   changed()
   // 商品图、京东和拼多多的物流一件件补, 补到一件就显示一件
