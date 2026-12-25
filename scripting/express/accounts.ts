@@ -6,7 +6,7 @@ import type { ParcelError } from './taobao'
 import { agoOf } from './words'
 
 export type Brand = { icon: string; name: string; hue: string; has: string }
-export type Account = Brand & { id: Source; state: 'ok' | 'bad' | 'off'; say: string }
+export type Account = Brand & { id: Source; state: 'ok' | 'bad' | 'off'; verify?: boolean; say: string }      // verify: 不用重新登录, 去官方页面验证一下就好
 export const BRANDS: Record<Source, Brand> = {
   taobao: { icon: 'taobao', name: '淘宝和菜鸟', hue: '#FF6A00', has: '大部分快递都在这里' },
   jd: { icon: 'jd', name: '京东', hue: '#E1251B', has: '订单和京东快递' },
@@ -22,7 +22,7 @@ export const SOON = [{ icon: 'douyin', name: '抖音' }, { icon: 'dewu', name: '
 export const iconOf = (icon: string) => `${Script.directory}/icons/${icon}.jpg`
 
 export const accounts = (errors: Partial<Record<Source, ParcelError>> = {}): Account[] => SOURCES.map(id => {
-  const state = stateOf(id), e = errors[id], bad = state === 'expired' || (state === 'ok' && (e?.kind === 'login' || e?.kind === 'verify')), at = timeOf(id)
-  return { ...BRANDS[id], id, state: bad ? 'bad' : state === 'ok' ? 'ok' : 'off',
-    say: bad ? e?.kind === 'verify' ? '要去官方页面验证一下' : '登录过期了，看不到新包裹' : state !== 'ok' ? BRANDS[id].has : e ? '这次没更新上' : at ? agoOf(at) : '已登录' }
+  const state = stateOf(id), e = errors[id], verify = state === 'ok' && e?.kind === 'verify', bad = state === 'expired' || verify || (state === 'ok' && e?.kind === 'login'), at = timeOf(id)
+  return { ...BRANDS[id], id, state: bad ? 'bad' : state === 'ok' ? 'ok' : 'off', verify,
+    say: verify ? id === 'taobao' ? e!.message : '要去官方页面验证一下' : bad ? '登录过期了，看不到新包裹' : state !== 'ok' ? BRANDS[id].has : e ? '这次没更新上' : at ? agoOf(at) : '已登录' }
 })

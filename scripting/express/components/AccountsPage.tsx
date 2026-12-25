@@ -11,11 +11,12 @@ import type { Source } from '../feed'
 import { ActionRow, Card, Group, Note, Page, Rows, Tag, Title, Wide } from '../kit'
 import { sfLogout } from '../sf'
 import { pastePdd, shopLogout } from '../shops'
+import type { ShopId } from '../shops'
 import { logout } from '../taobao'
 import { AvatarPage } from './AvatarPage'
 import { LoginPage } from './LoginPage'
 import { Face, Head, Logo } from './Logo'
-import { openInPage, openSfInPage } from './Official'
+import { openInPage, openSfInPage, verifyOf } from './Official'
 
 const leaveOf = (id: Source) => id === 'taobao' ? logout() : id === 'sf' ? sfLogout() : id === 'fc' ? fcLogout() : shopLogout(id)
 
@@ -62,13 +63,13 @@ function PddPage(props: { onDone: () => void }) {
 }
 
 function One(props: { a: Account; busy: boolean; enter: () => void; leave: () => void }) {
-  const { a } = props, tag = <Tag text={a.state === 'bad' ? '重新登录' : '登录'} main={a.state === 'bad'} />
+  const { a } = props, tag = <Tag text={a.verify ? '去验证' : a.state === 'bad' ? '重新登录' : '登录'} main={a.state === 'bad'} />
   return (
     <HStack spacing={12} padding={{ horizontal: 14, vertical: 11 }}>
       <Logo a={a} size={42} />
       <VStack alignment="leading" spacing={2}>
         <Text font={FONT.text} fontWeight="semibold">{a.name}</Text>
-        <Text font={FONT.label} foregroundStyle={a.state === 'bad' ? ink(STATE.warn) : 'secondaryLabel'} lineLimit={1}>{a.state === 'ok' && props.busy ? '正在更新…' : a.say}</Text>
+        <Text font={FONT.label} foregroundStyle={a.state === 'bad' ? ink(STATE.warn) : 'secondaryLabel'} lineLimit={2}>{a.state === 'ok' && props.busy ? '正在更新…' : a.say}</Text>
       </VStack>
       <Spacer minLength={4} />
       {a.state === 'off' ? null : <Menu menuStyle="button" buttonStyle="plain" fixedSize label={<Image systemName="ellipsis" font={17} foregroundStyle="secondaryLabel" frame={{ width: 40, height: 40 }} contentShape="rect" />}><Button title="退出登录" systemImage="rectangle.portrait.and.arrow.right" role="destructive" action={props.leave} /></Menu>}
@@ -85,6 +86,8 @@ export function AccountsPage() {
   const done = () => { HapticFeedback.notificationSuccess(); loadNew() }
   async function enter(a: Account) {
     setNote('')
+    // 要验证时重新登录没有用
+    if (a.verify) { try { await verifyOf(a.id as ShopId | 'taobao', errors[a.id]?.url); return done() } catch (e) { return setNote(`${a.name}：${(e as Error).message}`) } }
     if (a.id === 'taobao' || a.id === 'pdd' || a.id === 'fc') { setTo(a.id); return setOpen(true) }
     try { await (a.id === 'sf' ? openSfInPage() : openInPage(a.id, '看到订单后点右上角')); done() } catch (e) { setNote(`${a.name}：${(e as Error).message}`) }
   }

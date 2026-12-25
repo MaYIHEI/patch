@@ -53,4 +53,6 @@ export async function openTaobao(url: string, title: string) {
 
 /** 打开平台的官方页面, 用户点「完成」才返回 */
 export const openInPage = (id: ShopId, title: string, url?: string) => openShop(id, async web => { await Navigation.present({ element: <SitePage web={web} title={title} /> }) }, url)
+/** 去这一家的官方页面做安全验证 */
+export const verifyOf = (id: ShopId | 'taobao', url?: string) => id === 'taobao' ? verifyInPage(url!) : openInPage(id, '看到订单后点右上角')
 export const openSfInPage = () => openSf(async web => { await Navigation.present({ element: <SitePage web={web} title="登录后点右上角" /> }) })

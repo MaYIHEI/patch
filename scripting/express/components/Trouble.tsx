@@ -17,7 +17,7 @@ export function Trouble(props: { name?: string; error: ParcelError; onLogin?: ()
   const run = (work: () => Promise<unknown>) => async () => { setNote(''); try { await work(); props.retry() } catch (e) { setNote(toError(e).message) } }
   const sub = note || message
   return kind === 'login' ? <Fix title={`${props.onLogin ? name : '淘宝'}要重新登录`} sub={sub} button="去登录" act={props.onLogin ?? run(() => openTaobao(LOGIN_URL, '登录好了点右上角'))} />
-    : kind === 'verify' && (url || props.onVerify) ? <Fix title={`${name}要验证一下`} sub={sub} button="去看看" act={run(() => props.onVerify ? props.onVerify() : verifyInPage(url!))} />
+    : kind === 'verify' && (url || props.onVerify) ? <Fix title={`${name}要验证一下`} sub={sub} button="去验证" act={run(() => props.onVerify ? props.onVerify() : verifyInPage(url!))} />
       : <Fix title="没读到" sub={sub} button="再试一次" act={props.retry} />
 }
 

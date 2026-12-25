@@ -64,10 +64,15 @@ async function read(force: boolean) {
   const early = () => Storage.set(ASKED, Date.now() - 4 * 60_000)
   early()
   set({ loading: true, errors: {} })
-  const failed = (from: Source) => (e: unknown) => { wrong = Date.now(); set({ errors: { ...feed.errors, [from]: toError(e) } }) }
+  let listed = false            // 淘宝的包裹读到了. 后面查没发货的和商品图时才要验证的, 别说得像整个账号坏了
+  const failed = (from: Source) => (e: unknown) => {
+    wrong = Date.now()
+    const x = toError(e)
+    set({ errors: { ...feed.errors, [from]: from === 'taobao' && listed && x.kind === 'verify' ? new ParcelError('verify', '包裹能看，没发货的和商品图要验证后才有', x.url) : x } })
+  }
   // 各查各的, 一家出错不影响别家, 查完一家先显示一家
   await Promise.all([
-    (async () => { if (loginState() !== 'none') await loadParcels(force).then(() => { again(); return loadUnsent(force) }).catch(failed('taobao')); await refreshFollowed(force) })().catch(failed('taobao')).then(again),
+    (async () => { if (loginState() !== 'none') await loadParcels(force).then(() => { listed = true; again(); return loadUnsent(force) }).catch(failed('taobao')); await refreshFollowed(force) })().catch(failed('taobao')).then(again),
     ...SHOP_IDS.map(id => (async () => { if (shopState(id) === 'ok') await loadOrders(id, force, again) })().catch(failed(id)).then(again)),
     loadBills(force).catch(failed('sf')).then(again),
     loadBoxes(force).catch(failed('fc')).then(again),

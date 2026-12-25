@@ -10,6 +10,8 @@ const LOGIN_REFERER = 'https://login.taobao.com/member/login.jhtml'
 const QR = 'https://login.taobao.com/havanaone/loginLegacy/qrCode'
 const QR_BIZ = 'bizEntrance=taobao_h5&bizName=taobao'
 export const LOGIN_URL = 'https://login.m.taobao.com/login.htm'
+/** 官方「我的订单」. 淘宝没给验证地址, 或给的不在 taobao.com 下时打开它 */
+const ORDERS_URL = 'https://main.m.taobao.com/olist/index.html'
 export const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1'
 
 const LOGIN_KEY = 'express.taobao'          // Keychain
@@ -126,7 +128,7 @@ async function mtop(jar: Jar, api: string, data: Record<string, unknown>, v = '1
     ret = String(j.ret?.[0] ?? '')
     if (ret.startsWith('SUCCESS')) return j.data ?? {}
     const url = typeof j.data?.url === 'string' && isTaobao(j.data.url) ? j.data.url : undefined
-    if (/USER_VALIDATE|RGV587|punish/i.test(ret + (url ?? ''))) throw new ParcelError('verify', '淘宝要求做一次安全验证', url)
+    if (/USER_VALIDATE|RGV587|punish/i.test(ret + (url ?? ''))) throw new ParcelError('verify', '淘宝要求做一次安全验证', url ?? ORDERS_URL)
     if (/TRAFFIC_LIMIT/i.test(ret)) throw new ParcelError('busy', '查得太频繁，过一会儿再试')
     if (/SESSION/i.test(ret)) throw new ParcelError('login', '登录已过期，请重新登录')
     if (!/TOKEN_|ILLEGAL_ACCESS/i.test(ret)) break
