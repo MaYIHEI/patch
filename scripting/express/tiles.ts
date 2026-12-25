@@ -6,7 +6,7 @@ import type { Item } from './parcels'
 import { cityIn, citiesOf } from './route'
 import type { Spot } from './route'
 import { sfState } from './sf'
-import { SHOP_IDS, seenTrace, shopState } from './shops'
+import { SHOP_IDS, refused, seenTrace, shopState } from './shops'
 import { stationName, stationOf } from './stations'
 import { loginState } from './taobao'
 import { plain } from './words'
@@ -63,7 +63,7 @@ export function tilesOf(all: Item[]): Tiles {
   const list = all.filter(x => x.group !== 'done').map(tileOf).sort((a, b) => a.part - b.part || (a.part ? (b.t ?? 0) - (a.t ?? 0) : (a.t ?? Infinity) - (b.t ?? Infinity) || 0))
   const ended = (x: Item) => x.pickedAt ?? timeMs(x.time || x.ordered) ?? 0
   return {
-    list, month: statsOf(stationName).month, relogin: [loginState(), sfState(), fcState(), ...SHOP_IDS.map(shopState)].filter(s => s === 'expired').length,
+    list, month: statsOf(stationName).month, relogin: [loginState(), sfState(), fcState(), ...SHOP_IDS.map(id => refused(id) ? 'expired' : shopState(id))].filter(s => s === 'expired').length,
     done: all.filter(x => x.group === 'done').sort((a, b) => ended(b) - ended(a)).slice(0, 8).map(x => ({ name: nameOf(x), place: x.station ? stationName(x.station) : x.status, t: ended(x) || undefined, pic: x.pic ?? x.logo })),
   }
 }
@@ -80,21 +80,38 @@ export const bigUrl = (url: string) => /360buyimg\.com/.test(url) ? url.replace(
   : /pddpic\.com|yangkeduo\.com/.test(url) ? url.replace(/\?image(Mogr|View)2.*$/i, '')
   : /vmallres\.com/.test(url) ? url.replace('/428_428_', '/800_800_') : url
 const fetched = (url: string) => UIImage.fromURL(url).catch(() => null)
-/** 补上没存过的, 不用了的删掉. 返回有没有新的 */
-export async function keepPics({ list, done }: Pick<Tiles, 'list' | 'done'>): Promise<boolean> {
+type Pics = Pick<Tiles, 'list' | 'done'>
+/** 要用到的图. 不用了的顺手删掉 */
+function wanted({ list, done }: Pics) {
   const some = (xs: { pic?: string }[]) => [...new Set(xs.map(x => x.pic).filter((u): u is string => !!u))]
   const urls = some([...list.slice(0, 24), ...done]), bigs = some(list.slice(0, BIGS)), keep = new Set([...urls.map(u => picKey(u)), ...bigs.map(u => picKey(u, true))])
   for (const key of Storage.keys()) if (key.startsWith(PIC) && !keep.has(key)) Storage.remove(key)
+  return { urls, bigs }
+}
+/** 缩小了存下来 */
+function shrink(img: UIImage, key: string, side: number) {
+  const k = Math.min(1, side / Math.min(img.width, img.height)), data = (img.preparingThumbnail({ width: Math.round(img.width * k), height: Math.round(img.height * k) }) ?? img).toJPEGData(0.8)
+  if (data) Storage.setData(key, data)
+}
+/** 小组件自己补图. 它的内存只有 30MB 左右, 用超了会被系统关掉, 所以一张张来, 解开以后占不到剩下的三分之一才解. 先补小图, 再补大图 */
+export async function keepPicsSmall(tiles: Pics): Promise<void> {
+  const { urls, bigs } = wanted(tiles)
+  for (const [url, key, side] of [...urls.map(u => [u, picKey(u), SMALL] as const), ...bigs.map(u => [bigUrl(u), picKey(u, true), BIG] as const)]) {
+    if (!/^https:/.test(url) || Storage.contains(key)) continue
+    const img = await Promise.race([fetched(url), new Promise<null>(ok => { setTimeout(() => ok(null), 4000) })])
+    try { if (img && img.width * img.height * 4 < Device.availableMemory / 3) shrink(img, key, side) } catch (e) { console.error(e) }
+  }
+}
+/** 补上没存过的. 返回有没有新的 */
+export async function keepPics(tiles: Pics): Promise<boolean> {
+  const { urls, bigs } = wanted(tiles)
   const got = await Promise.all(urls.map(async url => {
     const want = [[picKey(url), SMALL], ...(bigs.includes(url) ? [[picKey(url, true), BIG]] : [])].filter(([key]) => !Storage.contains(key as string)) as [string, number][]
     if (!want.length) return false
     try {
       const large = bigUrl(url), img = (large !== url && bigs.includes(url) ? await fetched(large) : null) ?? await fetched(url)
       if (!img) return false
-      for (const [key, side] of want) {
-        const k = Math.min(1, side / Math.min(img.width, img.height)), data = (img.preparingThumbnail({ width: Math.round(img.width * k), height: Math.round(img.height * k) }) ?? img).toJPEGData(0.8)
-        if (data) Storage.setData(key, data)
-      }
+      for (const [key, side] of want) shrink(img, key, side)
       return true
     } catch (e) { console.error(e); return false }
   }))

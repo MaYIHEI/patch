@@ -6,7 +6,8 @@ import { loadUnsent } from './order'
 import { keepMap, keepShot, mapOf } from './map'
 import { allItems, refreshFollowed } from './parcels'
 import type { Item } from './parcels'
-import { loadBills, sfAt, sfParcels, sfState } from './sf'
+import { loadBills, sfAt, sfCovers, sfParcels, sfState } from './sf'
+import { STORE_IDS } from './stores'
 import { SHOP_IDS, fillJd, fillSteps, fillStores, fillWays, loadOrders, shopAt, shopState } from './shops'
 import type { ShopId } from './shops'
 import { ParcelError, cachedParcels, fillGoods, loadParcels, loginState } from './taobao'
@@ -60,7 +61,7 @@ async function read(force: boolean) {
   // 商品图、京东和拼多多的物流一件件补, 补到一件就显示一件
   filling = filling.then(async () => {
     await Promise.all([fillGoods(again).then(() => fillSteps(again)).catch(failed('taobao')), fillWays(again).catch(failed('pdd')), fillJd(again).catch(failed('jd')),
-      fillStores(new Set(sfParcels().map(x => x.no)), again, (id, e) => failed(id)(e))])
+      fillStores(STORE_IDS, sfCovers(), again, (id, e) => failed(id)(e))])
     await refreshWidgetDataCacheFromStore()
     changed()
     const { tiles } = loadWidgetData(), fresh = await Promise.all([keepPics(tiles), keepMap(tiles.list)])

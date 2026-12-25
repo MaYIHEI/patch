@@ -83,10 +83,15 @@ async function read(jar: Jar): Promise<Bills> {
   }
   // 列表里没有最新物流, 还没签收的一起再问一次. 问不到不影响列表
   const going = list.map(o => fromSf(o)).filter((x): x is Parcel => !!x && x.group !== 'done').map(x => x.no)
-  let note = '不用查'
-  const routes = going.length ? await Promise.all(Array.from({ length: Math.ceil(going.length / 20) }, (_, i) => routesOf(jar, going.slice(i * 20, i * 20 + 20)))).then(all => new Map(all.flatMap(m => [...m]))).then(m => { note = `问 ${going.length} 件, 有 ${m.size} 件`; return m }, e => { note = (e as Error).message; return new Map<string, Step[]>() }) : new Map<string, Step[]>()
+  let note = '不用查', failed = false
+  const routes = going.length ? await Promise.all(Array.from({ length: Math.ceil(going.length / 20) }, (_, i) => routesOf(jar, going.slice(i * 20, i * 20 + 20)))).then(all => new Map(all.flatMap(m => [...m]))).then(m => { note = `问 ${going.length} 件, 有 ${m.size} 件`; return m }, e => { failed = true; note = (e as Error).message; return new Map<string, Step[]>() }) : new Map<string, Step[]>()
   for (const o of list) raws.set(s(o?.waybillno).toUpperCase(), o)
   const items = list.map(o => fromSf(o, routes.get(s(o?.waybillno).toUpperCase()))).filter((x): x is Parcel => !!x)
+    .map(x => {
+      const old = failed && x.group !== 'done' ? sfParcels().find(y => y.no === x.no) : undefined
+      // 物流没问到, 用上次的. 列表里的状态是新的, 要跟上
+      return !old ? x : old.group === 'pickup' ? old : { ...old, group: x.group, status: x.status, eta: x.eta }
+    })
   // 排查用: 只有字段名和状态编号
   const shape = [`运单 ${list.length} 个, 列出 ${items.length} 个`, `外层: ${Object.keys(r).join(' ')}`, `状态: ${[...new Set(list.map(o => s(o?.waybillStatus)))].join(' ')}`,
     `字段: ${Object.keys(list[0] ?? {}).sort().join(' ') || '没有'}`, `时间: ${s(list[0]?.expectedDeliveryTime).replace(/\d/g, '0') || '没有'}`, `物流: ${note}`].join('\n')
@@ -117,6 +122,8 @@ export async function openSf(show: (web: WebViewController) => Promise<void>) {
 
 export const sfAt = () => AppStorage.get<Bills>(KEY)?.t ?? 0
 export const sfParcels = () => AppStorage.get<Bills>(KEY)?.items ?? []
+/** 顺丰自己会更新的单号, 别家不用再问. 登录过期了就都不算, 存着的已经旧了 */
+export const sfCovers = () => new Set(sfState() === 'ok' ? sfParcels().map(x => x.no) : [])
 let seen = ''              // 排查用: 上次打开的那件认出了几个城市
 export const sfReport = () => sfState() === 'none' ? '' : ['【顺丰】', AppStorage.get<Bills>(KEY)?.shape ?? '还没有查到过', seen, mapNote && `官方地图: ${mapNote}`, manShape && `派件员: ${manShape}`].filter(Boolean).join('\n')
 
@@ -139,7 +146,7 @@ export async function loadBills(force = false): Promise<void> {
   const old = AppStorage.get<Bills>(KEY)
   if (sfState() !== 'ok' || (old && Date.now() - old.t < (force ? 60_000 : TTL))) return
   const from = gen, bills = await withLogin(read)
-  if (gen === from) AppStorage.set(KEY, bills)
+  if (gen === from && sfState() === 'ok') AppStorage.set(KEY, bills)          // 小组件查到一半时, 软件里可能退出了
 }
 
 /** 一个运单的寄件人、收件人和费用, 官网运单页用的接口. 有个人信息, 只放内存 */
@@ -229,6 +236,13 @@ export async function sfTrack(no: string, done: boolean, force = false): Promise
   })
   if (data || mapNote !== '官网没回应') tracks.set(no, { t: Date.now(), data })          // 没回应的下次再试
   return data
+}
+
+/** 自己加的顺丰单号, 问顺丰. 没登录、问不到时是 null */
+export async function sfOwn(no: string): Promise<Trace | null> {
+  if (!/^SF/i.test(no) || sfState() !== 'ok') return null
+  const steps = await withLogin(jar => routesOf(jar, [no])).then(m => m.get(no.toUpperCase()) ?? [], () => [] as Step[])
+  return steps.length ? { company: '顺丰速运', group: 'moving', status: steps[0].status, steps } : null
 }
 
 const note = (from: string, steps: Step[]) => { seen = `路线: ${from}给了 ${steps.length} 条, 认出城市 ${steps.filter(x => x.city || cityIn(x.text)).length} 条` }

@@ -279,6 +279,12 @@ export async function loadUnsent(force = false): Promise<void> {
     const goods = own.goods.map(({ name, pic, spec, num }) => ({ name, pic, spec, num })), pay = own.prices.find(p => /实付/.test(p[0]))?.[1]
     items.push({ ids: [...new Set(JSON.stringify(g).match(/\d{10,}/g) ?? [])], x: { no: '', company: '淘宝', title: goods[0].name + (goods.length > 1 ? ` 等 ${goods.length} 件` : ''), pic: goods[0].pic, group: 'moving', status: '待发货', order: `tb:${id}`, trade: id, ordered: own.rows.find(p => /下单时间|创建时间/.test(p[0]))?.[1], brief: { shop: own.shop, pay, goods } } })
   }
+  // 刚发货、菜鸟里还没有的: 在「待收货」里就先留着, 免得消失一阵
+  const sent = cachedParcels()?.items ?? [], gone = (old?.items ?? []).filter(w => !items.some(y => y.x.order === w.x.order) && !sent.some(x => x.trade && w.ids.includes(x.trade)))
+  if (gone.length) {
+    const on = await askList(1, 'waitConfirm').then(r => JSON.stringify(groupsIn(r)), () => null)          // 没问到的先照旧
+    for (const w of gone) if (on === null) items.push(w); else if (on.includes(w.x.trade!)) items.push({ ...w, x: { ...w.x, status: '已发货' } })
+  }
   notesOf['淘宝待发货'] = `${all.length} 单, 列出 ${items.length}, 状态 ${[...words].join(' ') || '没有'}`
   if (loginJar().unb === who) AppStorage.set(UNSENT_KEY, { t: Date.now(), items })
 }

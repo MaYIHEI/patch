@@ -20,9 +20,9 @@ export const SHOPS: Record<ShopId, { name: string; orders: string; site: RegExp;
 export const SHOP_IDS: ShopId[] = ['jd', 'pdd', ...STORE_IDS]
 
 type Kept = { name: string; value: string; domain: string; path: string; isSecure: boolean; isHTTPOnly: boolean }
-type Login = { cookies: Kept[]; state: 'ok' | 'expired' }
+type Login = { cookies: Kept[]; state: 'ok' | 'expired'; refused?: boolean }      // refused: 后台没续上, 要打开脚本用网页再试
 /** 单独查到的运单号和最新物流, 按订单存 */
-type Way = { t: number; no: string; nos?: string[]; company?: string; group?: Parcel['group']; status?: string; last?: string; code?: string; station?: string; time?: string; ordered?: string; eta?: string; many?: boolean; v?: 2 }      // 没有 v 的是旧版本查的, 可能漏了时间
+type Way = { t: number; no: string; nos?: string[]; company?: string; group?: Parcel['group']; status?: string; last?: string; code?: string; station?: string; time?: string; ordered?: string; eta?: string; many?: boolean; list?: string; v?: 2 }      // 没有 v 的是旧版本查的, 可能漏了时间
 type Orders = { v: 3; b?: 2; t: number; items: Parcel[]; shape: string }      // v 不对的是旧版本存的, 重新查. b 不是 2 的存得不全, 早点重读
 const AppStorage = Storage as unknown as { get<T>(k: string): T | null; set(k: string, v: unknown): void; remove(k: string): void }
 const keyOf = (id: ShopId) => `express.${id}`          // Keychain 存登录, Storage 存订单
@@ -38,6 +38,7 @@ function saveLogin(id: ShopId, next: Login) {
   if (!Keychain.set(keyOf(id), JSON.stringify(next))) throw new ParcelError('net', '登录信息没能存进钥匙串')
 }
 export const shopState = (id: ShopId) => readLogin(id)?.state ?? 'none'
+export const refused = (id: ShopId) => !!readLogin(id)?.refused
 
 /** 拼多多备用登录: 用户自己抓到的 Cookie. 不走网页登录, 就不会新开一个登录 */
 export function pastePdd(text: string) {
@@ -351,36 +352,100 @@ async function quickJd(first: boolean, onEach: () => void): Promise<Parcel[]> {
   } catch (e) { kdShape = (e as Error).message; return [] }
 }
 
+/** 问不到驿站的, 打开脚本时早点补 */
+const LATE_KEY = 'express.pdd.late'
 /** 只更新京东快递的列表, 取件码和到站都在里面 */
 export const loadKd = async () => { if (shopState('jd') === 'ok') await quickJd(false, () => {}) }
 /** 后台用: 京东快递和各家订单, 只走直连, 不打开网页 */
-export const loadQuick = (force = false) => [
-  loadKd(),
-  ...SHOP_IDS.map(async id => {
-    if (shopState(id) !== 'ok' || Date.now() - shopAt(id) < (force ? 60_000 : TTL)) return
-    if (isStore(id)) await directOrders(id)
-    else if (id === 'jd' || id === 'pdd') await directList(id, () => {}, false)
-  }),
-]
+export function loadQuick(force = false) {
+  const gap = force ? 60_000 : TTL
+  const one = async (id: ShopId) => {
+    if (shopState(id) !== 'ok' || refused(id) || Date.now() - shopAt(id) < gap) return
+    if (!(isStore(id) ? await directOrders(id) : await directList(id as 'jd' | 'pdd', () => {}, false))) throw new ParcelError('net', `${SHOPS[id].name}这次没直接给`)
+  }
+  // 都查完才算完, 有一个没成就算没成
+  const both = async (work: Promise<unknown>[]) => { const bad = (await Promise.allSettled(work)).find(r => r.status === 'rejected'); if (bad) throw (bad as PromiseRejectedResult).reason }
+  return { jd: both([Date.now() - (AppStorage.get<number>(KD_AT) ?? 0) < gap ? Promise.resolve() : loadKd(), one('jd')]), pdd: one('pdd'), stores: STORE_IDS.map(one) }
+}
 
 // ── 小米、华为直连 ──────────────────────────────────────
 const directs: Partial<Record<ShopId, string>> = {}      // 排查用
+const bare = (domain: string) => domain.replace(/^\./, '')
+const slim = ({ name, value, domain, path, isSecure, isHTTPOnly }: Kept): Kept => ({ name, value, domain, path, isSecure, isHTTPOnly })
+/** 把新收到的 Cookie 换进去. 对方要删的也删 (小米会写成 EXPIRED) */
+function mix(old: Kept[], got: (Kept & { expiresDate?: Date | null })[]): Kept[] {
+  const rest = old.filter(o => !got.some(c => c.name === o.name && bare(c.domain) === bare(o.domain) && c.path === o.path))
+  return [...rest, ...got.filter(c => c.value && c.value !== 'EXPIRED' && !(c.expiresDate && new Date(c.expiresDate).getTime() < Date.now())).map(slim)]
+}
+/** 查的途中没退出、没换账号才存 */
+function learn(id: StoreId, from: number, cookies: Kept[]) {
+  const old = readLogin(id)
+  if (old?.state === 'ok' && eraOf(id) === from) saveLogin(id, { ...old, cookies })
+}
+const passOf = () => readLogin('mi')?.cookies.find(c => c.name === 'passToken')?.value
+const renewed: Partial<Record<StoreId, string>> = {}      // 排查用
+/** 华为的防伪码二十分钟就换, 官方网页也是这样去要新的 */
+async function newCsrf(from: number): Promise<boolean> {
+  const cookies = readLogin('hw')?.cookies ?? [], host = 'openapi.vmall.com'
+  const res = await fetch(`https://${host}/csrftoken.js`, { timeout: 10, headers: { 'User-Agent': UA, Origin: 'https://m.vmall.com', Referer: 'https://m.vmall.com/', Cookie: cookieFor(host, cookies) } } as any)
+  const value = (await res.text()).match(/csrftoken\s*=\s*"([A-Za-z0-9]+)"/)?.[1]
+  renewed.hw = value ? '换了防伪码' : '没换到防伪码'
+  const { site } = SHOPS.hw, fresh = (res.cookies ?? []).filter(c => site.test(bare(c.domain)) && c.name !== 'CSRF-TOKEN')
+  if (value) learn('hw', from, [...mix(cookies, fresh).filter(c => c.name !== 'CSRF-TOKEN' || !site.test(bare(c.domain))), { name: 'CSRF-TOKEN', value, domain: '.vmall.com', path: '/', isSecure: true, isHTTPOnly: false }])
+  return !!value
+}
+/** 小米商城的登录到期了, 走一遍官方网页的登录跳转: 商城 → 账号中心 → 商城. 账号中心还认得就会给新的 */
+let renewing: Promise<boolean> | null = null
+const renewMi = (from: number) => renewing ??= walkMi(from).finally(() => { renewing = null })
+async function walkMi(from: number): Promise<boolean> {
+  const { site, sso, orders } = SHOPS.mi, was = passOf()
+  let jar = readLogin('mi')?.cookies ?? [], at = `https://m.mi.com/v1/authorize/sso?client_id=180100031051&callback=${encodeURIComponent(orders)}`, got = false
+  if (refused('mi')) return false          // 账号中心说过不认, 不反复敲
+  const refuse = () => { const old = readLogin('mi'); if (old?.state === 'ok' && eraOf('mi') === from) saveLogin('mi', { ...old, refused: true }) }
+  if (!was) { renewed.mi = '没有账号中心的登录, 要重新登录一次'; refuse(); return false }
+  let no = false
+  for (let hop = 0; hop < 6 && at && !got; hop++) {
+    const host = at.match(/^https:\/\/([\w.-]+)(?=[/?#]|$)/i)?.[1] ?? ''
+    if (!site.test(host) && !sso!.test(host)) break          // 只带去小米自己的网站
+    let next = ''
+    const res = await fetch(at, { timeout: 10, headers: { 'User-Agent': UA, Referer: orders, Cookie: cookieFor(host, jar) }, handleRedirect: async (r: { url: string }) => { next = r.url; return null } } as any)
+    const fresh = (res.cookies ?? []).filter(c => site.test(bare(c.domain)) || sso!.test(bare(c.domain)))
+    jar = mix(jar, fresh)
+    const isKey = (c: Kept) => c.name === 'serviceToken' && site.test(bare(c.domain)), key = fresh.filter(c => isKey(c) && c.value && c.value !== 'EXPIRED').pop()
+    got = !!key
+    if (key) jar = [...jar.filter(c => !isKey(c)), slim(key)]          // 旧的一份不留, 不然两份一起带过去
+    no = fresh.some(c => c.name === 'passToken' && c.value === 'EXPIRED')
+    at = next
+  }
+  renewed.mi = got ? '续上了登录' : '账号中心没认, 没续上'
+  // 小组件和脚本不在一起跑, 途中可能在那边换了账号
+  if (passOf() !== was) return false
+  if (got) learn('mi', from, jar)
+  else if (no) refuse()
+  return got
+}
 /** 和官方网页发一样的请求, 只带那个网址自己的 Cookie. 返回里补上网址, 和从网页抄到的一样读 */
-async function askStore(id: StoreId, q: Ask): Promise<any> {
-  const cookies = readLogin(id)?.cookies ?? [], from = eraOf(id), host = q.url.split('/')[2], origin = SHOPS[id].orders.match(/^https:\/\/[^/]+/)![0]
-  const csrf = id === 'hw' ? cookies.find(c => c.name === 'CSRF-TOKEN')?.value : undefined
+async function postStore(id: StoreId, q: Ask, from: number): Promise<any> {
+  const { site, orders } = SHOPS[id], cookies = readLogin(id)?.cookies ?? [], origin = orders.match(/^https:\/\/[^/]+/)![0]
+  const csrf = id === 'hw' ? cookies.find(c => c.name === 'CSRF-TOKEN' && site.test(bare(c.domain)))?.value : undefined
   const res = await fetch(q.url, {
     method: 'POST', timeout: 15,
     headers: {
       'User-Agent': UA, Origin: origin, Referer: `${origin}/`, 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': q.form ? 'application/x-www-form-urlencoded' : 'application/json;charset=UTF-8', ...q.headers, ...(csrf ? { CsrfToken: csrf } : {}),
-      Cookie: cookieFor(host, cookies),
+      Cookie: cookieFor(q.url.split('/')[2], cookies),
     },
     body: q.form ? Object.entries(q.body).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&') : JSON.stringify(q.body),
   } as any)
   // 接口顺便给的新登录也要存, 不然旧的到期就断了
-  const old = readLogin(id), fresh = (res.cookies ?? []).filter(c => c.value && SHOPS[id].site.test(c.domain.replace(/^\./, '')))
-  if (old?.state === 'ok' && eraOf(id) === from && fresh.length) saveLogin(id, { ...old, cookies: [...old.cookies.filter(o => !fresh.some(c => c.name === o.name && c.domain.replace(/^\./, '') === o.domain.replace(/^\./, ''))), ...fresh.map(({ name, value, domain, path, isSecure, isHTTPOnly }) => ({ name, value, domain, path, isSecure, isHTTPOnly }))] })
+  const fresh = (res.cookies ?? []).filter(c => site.test(bare(c.domain)))
+  if (fresh.length) learn(id, from, mix(readLogin(id)?.cookies ?? [], fresh))
   return { ...parsedText(await res.text()), __url: q.url }
+}
+/** 说登录或防伪码到期了, 就先续上再问一次 */
+async function askStore(id: StoreId, q: Ask): Promise<any> {
+  const from = eraOf(id), r = await postStore(id, q, from)
+  const again = id === 'hw' ? s(r.resultCode) === '200917' && await newCsrf(from) : s(r.code) === '10001002' && await renewMi(from)
+  return again ? postStore(id, q, from) : r
 }
 /** 问不到, 或者一单都没有时返回 false, 再打开官方网页看 */
 async function directOrders(id: StoreId): Promise<boolean> {
@@ -401,7 +466,10 @@ async function directOrders(id: StoreId): Promise<boolean> {
       pages.push(fresh)
     }
   } catch (e) { cut = true; if (!pages.length) { directs[id] = `没直连成: ${(e as Error).message}`; return false } }
-  if (shopState(id) === 'ok' && eraOf(id) === from) { store(id, pages, cut); directs[id] = '直连' }
+  if (shopState(id) === 'ok' && eraOf(id) === from) {
+    store(id, pages, cut); directs[id] = '直连'
+    if (refused(id)) saveLogin(id, { ...readLogin(id)!, refused: undefined })          // 又查得到了, 后台接着查
+  }
   return true
 }
 async function directStore(id: StoreId, order: string): Promise<PageRead | null> {
@@ -453,7 +521,12 @@ async function directList(id: 'jd' | 'pdd', onEach: () => void, open = true): Pr
   // 真的一单都没有. 以前有过的不信, 打开网页再看一眼
   if (!pages.length && (!none || cached(id)?.items.length)) return false
   store(id, pages, cut)
-  if (id === 'pdd') { onEach(); await directStations(cookies).catch(() => { stationSeen = false; stationShape = '没连上'; return true }) || (open && await visit('pdd', (web, _, extra) => readStations(web, extra))) }
+  if (id === 'pdd') {
+    onEach()
+    const got = await directStations(cookies).catch(() => { stationSeen = false; stationShape = '没连上'; return null })
+    if (got === false && open) await visit('pdd', (web, _, extra) => readStations(web, extra))
+    AppStorage.set(LATE_KEY, !got && !open)
+  }
   return true
 }
 const stationsOf = (r: any) => holder(r, 'combine_list') ?? holder([r], 'packageInfo')?.packageInfo ?? null
@@ -537,7 +610,7 @@ export async function loadOrders(id: ShopId, force = false, onEach: () => void =
   const old = cached(id)
   // 以前存的没有店铺和价格, 早点重读一次
   const thin = (id === 'jd' || id === 'pdd') && !!old?.items.length && old.b !== 2 && !problems[id]
-  if (old && Date.now() - old.t < (force || thin ? 60_000 : TTL)) return
+  if (old && Date.now() - old.t < (force || thin || (id === 'pdd' && AppStorage.get(LATE_KEY)) ? 60_000 : TTL)) return
   delete problems[id]
   if (isStore(id) && shopState(id) === 'ok' && await directOrders(id)) return onEach()
   let quick: Parcel[] | null = id === 'jd' ? null : []
@@ -576,7 +649,7 @@ export async function loadOrders(id: ShopId, force = false, onEach: () => void =
     if (!alive(id, web)) return
     await keep(id, web, true)
     store(id, caught)
-    if (id === 'pdd') { onEach(); await readStations(web, extra) }
+    if (id === 'pdd') { onEach(); await readStations(web, extra); AppStorage.set(LATE_KEY, false) }
   })
 }
 
@@ -623,6 +696,8 @@ function ordered(): Parcel[] {
     if (t > w.t && x.group === 'pickup' && w.group === 'moving') return { ...x, no: x.no || w.no, nos: w.nos, ordered: w.ordered ?? x.ordered }
     // 以前查的是没发货, 后来读的订单说已经发了, 也用订单的
     if (t > w.t && x.group !== 'done' && UNSENT.test(w.status ?? '') && !UNSENT.test(x.status)) return { ...x, no: x.no || w.no, nos: w.nos, ordered: w.ordered ?? x.ordered }
+    // 订单后来又读过, 而且最新一条比单独查的还新, 用订单的. 没写时间的, 看单独查过以后列表里的字变了没有
+    if (t > w.t && x.group !== 'done' && w.group !== 'done' && !(w.group === 'pickup' && x.group === 'moving') && x.last && (x.time && w.time ? x.time > w.time : w.list !== undefined ? x.last !== w.list : (!w.time || UNSENT.test(w.status ?? '')) && x.last !== w.last)) return { ...x, code: x.code ?? (x.group === 'pickup' ? w.code : undefined), no: x.no || w.no, nos: w.nos, company: w.company || x.company, ordered: w.ordered ?? x.ordered, eta: x.eta ?? (x.group === 'moving' ? w.eta : undefined), station: x.station ?? w.station }
     // 2.22.0 以前会把「打包完成」当成签收存下来
     const group = x.group === 'done' ? 'done' : w.group === 'done' && UNSENT.test(w.status ?? '') ? 'moving' : w.group ?? x.group
     // 有新物流才换掉订单里的状态
@@ -820,22 +895,24 @@ function jdRead(all: any[], steps: Step[], no: string, map: boolean): PageRead {
   const sent = s(all.find(r => r?.__sent)?.__sent)
   if (sent) jdShape += `, 官方发的: ${sent}`
   const mine = () => all, ordered = jdTime(s(holder(all, 'dateSubmit')?.dateSubmit)) || undefined
+  const own = (key: string) => s(holder(mine(), key)?.[key]), carrier = holder(mine(), 'carrierInfos')?.carrierInfos?.[0], bill = s(carrier?.waybillNumber) || own('carriageId')
+  if (/^[A-Za-z0-9]{8,30}$/.test(bill)) no = bill
+  // 刚发货时可能只有运单号, 还没有物流
   if (!steps.length) return { no, steps, ordered }
   const track = routeIn('jd', all, map), more = moreIn('jd', all)
   // 预计送达没单独给时, 物流文字里有写
   more.eta ??= steps.map(p => p.text.match(ETA)?.[0]).find(Boolean)
   // 新版把取件码叫 virtualNumber
   const spot = holder(mine(), 'virtualNumberInfo')?.virtualNumberInfo, number = s(spot?.virtualNumber)
-  const own = (key: string) => s(holder(mine(), key)?.[key]), carrier = holder(mine(), 'carrierInfos')?.carrierInfos?.[0], bill = s(carrier?.waybillNumber) || own('carriageId')
-  return { no: /^[A-Za-z0-9]{8,30}$/.test(bill) ? bill : no, steps, company: (bill && s(carrier?.carrierName)) || undefined, track, code: own('pickCode') || (/^[\w-]{2,14}$/.test(number) ? number : undefined), station: own('idPickSiteAddress') || s(spot?.stationName) || undefined, ordered, more }
+  return { no, steps, company: (bill && s(carrier?.carrierName)) || undefined, track, code: own('pickCode') || (/^[\w-]{2,14}$/.test(number) ? number : undefined), station: own('idPickSiteAddress') || s(spot?.stationName) || undefined, ordered, more }
 }
 /** 京东还没发货的. 物流直连常被拒, 用户定了直接读官方网页; 也还没有路线, 不等地图. 进了仓库的直连给, 照常问 */
 const early = (x: Parcel) => x.shop === 'jd' && unsent(x) && !/商品出库|打包/.test(x.status)
 /** 还没发货的. 拼多多这时没有物流可查; 小米、华为可能已经有运单号, 照常查 */
 const unsent = (x: Parcel) => !x.no && UNSENT.test(x.status)
-const readPage = async (x: Parcel, map: boolean): Promise<PageRead> => (isStore(x.shop) ? await directStore(x.shop, x.order!.slice(3)) : early(x) ? null : await directTrace(x, map))
+const readPage = async (x: Parcel, map: boolean, open: boolean): Promise<PageRead> => (isStore(x.shop) ? await directStore(x.shop, x.order!.slice(3)) : early(x) ? null : await directTrace(x, map))
   // 签收了的在后台补单号和时间时, 直接问不到就算了, 不为它开网页
-  ?? (!map && x.group === 'done' && (x.shop === 'pdd' || (x.shop === 'jd' && x.ordered)) ? { no: '', steps: [] } : await readPageWeb(x, map))
+  ?? (!map && x.group === 'done' && (x.shop === 'pdd' || (x.shop === 'jd' && x.ordered)) ? { no: '', steps: [] } : open ? await readPageWeb(x, map) : await Promise.reject(new ParcelError('net', `${SHOPS[x.shop as ShopId].name}这次没直接给`)))
 async function readPageWeb(x: Parcel, map: boolean): Promise<PageRead> {
   const id = x.order!.slice(3), track = x.shop === 'jd' ? lines.get(id) : undefined
   lines.delete(id)
@@ -903,14 +980,20 @@ export let orderShape = ''             // 排查用
 const traces = new Map<string, { t: number; data: Trace; map: boolean; asked?: boolean }>()
 const maps: Partial<Record<ShopId, string>> = {}      // 排查用: 上次打开物流页有没有拿到地图
 
+const hide = (text: string) => text.replace(/(1[3-9]\d)\d{4}(\d{4})(?!\d)/g, '$1****$2')
 /** 刚查过的先拿来显示, 地图可能还没有 */
-export const seenTrace = (x: Parcel): Trace | null => traces.get(wayKey(x))?.data ?? AppStorage.get<Record<string, Trace>>(STEPS_KEY)?.[wayKey(x)]
+export function seenTrace(x: Parcel): Trace | null {
+  const old: (Trace & { last?: string }) | undefined = traces.get(wayKey(x))?.data ?? AppStorage.get<Record<string, Trace>>(STEPS_KEY)?.[wayKey(x)], top = old?.steps[0]
+  // 列表后来又更新过, 最新一条放最前面. 列表没写时间的, 看是不是还是存的时候那条
+  if (old && top && x.last && !old.steps.some(p => p.text === x.last || p.text === hide(x.last!)) && (x.time && top.time ? x.time > top.time : old.last !== x.last)) return { ...old, group: x.group, status: x.status, steps: [{ time: x.time ?? '', status: x.status, text: x.last, province: '', city: '' }, ...old.steps] }
+  return old
   // 从来没点开过的, 先放列表里的最新一条
   ?? (x.last && x.time ? { company: x.company, group: x.group, status: x.status, steps: [{ time: x.time, status: x.status, text: x.last, province: '', city: '' }] } : null)
+}
 /** 只存文字, 电话打码. 地图、照片、快递员不存 */
 function keepSteps(key: string, d: Trace, last?: string) {
   const { [key]: _, ...others } = AppStorage.get<Record<string, Trace>>(STEPS_KEY) ?? {}
-  const own = { last, company: d.company, group: d.group, status: d.status, eta: d.group === 'done' ? undefined : d.eta, steps: d.steps.slice(0, 40).map(p => ({ time: p.time, status: p.status, text: p.text.replace(/(1[3-9]\d)\d{4}(\d{4})(?!\d)/g, '$1****$2'), province: p.province, city: p.city })) }
+  const own = { last, company: d.company, group: d.group, status: d.status, eta: d.group === 'done' ? undefined : d.eta, steps: d.steps.slice(0, 40).map(p => ({ time: p.time, status: p.status, text: hide(p.text), province: p.province, city: p.city })) }
   AppStorage.set(STEPS_KEY, Object.fromEntries([[key, own], ...Object.entries(others)].slice(0, 60)))
 }
 
@@ -926,7 +1009,7 @@ export async function fillSteps(onEach: () => void): Promise<void> {
 }
 
 /** 有京东运单号时直接问京东快递, 不用开网页 */
-async function kdTrace(x: Parcel, no: string, map: boolean): Promise<Trace | null> {
+export async function kdTrace(x: Parcel, no: string, map: boolean): Promise<Trace | null> {
   const cookie = jdCookie()
   if (!cookie || !/^JD/i.test(no)) return null
   const [steps, r] = await Promise.all([kdSteps(cookie, no).catch(() => []), map ? kdMap(cookie, no, x.group === 'moving').catch(() => null) : null])
@@ -939,16 +1022,16 @@ async function kdTrace(x: Parcel, no: string, map: boolean): Promise<Trace | nul
 const running = new Map<string, Promise<unknown>>()
 /** 一单分几个包裹时, 第一个签收了不等于整单签收. 整单以订单列表为准 */
 const whole = (x: Parcel, many: boolean, packs: Pack[] | undefined, group: Parcel['group']) => many && group === 'done' && x.group !== 'done' && !packs?.every(p => groupBy(p.status ?? '', '') === 'done')
-/** 同一单正在问时等它问完, 不重复问 */
-export async function shopTrace(x: Parcel, force = false, map = true): Promise<Trace> {
+/** 同一单正在问时等它问完, 不重复问. open 为 false 时不打开网页, 小组件里开不了 */
+export async function shopTrace(x: Parcel, force = false, map = true, open = true): Promise<Trace> {
   const key = wayKey(x)
   while (running.has(key)) await running.get(key)
-  const asking = askTrace(x, force, map)
+  const asking = askTrace(x, force, map, open)
   running.set(key, asking.catch(() => null))
   try { return await asking } finally { running.delete(key) }
 }
 /** 官方商城有运单号时先问菜鸟, 没有时读它的订单页. 京东先问京东快递, 再读官方物流页, 不行再问菜鸟. 拼多多先问菜鸟, 没签收又要看地图 (map) 时再开官方页 */
-async function askTrace(x: Parcel, force: boolean, map: boolean): Promise<Trace> {
+async function askTrace(x: Parcel, force: boolean, map: boolean, open: boolean): Promise<Trace> {
   const key = wayKey(x), from = eraOf(x.shop as ShopId)
   if (early(x)) map = false
   const hit = traces.get(key), fresh = !!hit && Date.now() - hit.t < (force || hit.data.track?.live ? 60_000 : x.group === 'done' ? 15 * 60_000 : 2 * 60_000)
@@ -969,15 +1052,15 @@ async function askTrace(x: Parcel, force: boolean, map: boolean): Promise<Trace>
     // 别家快递送的, 不看地图时先问菜鸟, 省得开网页. 取件码菜鸟没写的还是要读京东
     if (!trace && (!map || x.group === 'done')) { trace = await ask(no); if (trace?.group === 'pickup' && !pickCode(trace.steps[0].text)) trace = null }
     if (!trace && x.link && !x.part) {
-      try { page = await readPage(x, map) } catch (e) { trace = await ask(no); if (!trace) throw e }
+      try { page = await readPage(x, map, open) } catch (e) { trace = await ask(no); if (!trace) throw e }
       no = page?.no || no
     }
-    if (!trace && !page?.steps.length) trace = await ask(no)
+    if (!trace && !page?.steps.length) trace = (no !== x.no ? await kdTrace(x, no, map) : null) ?? await ask(no)
   } else {
     trace = await ask(no)
     // 驿站里没有订单号的、一单里其他的包裹, 没有自己的页面
     if (x.order && !x.part && (!trace || (map && x.shop === 'pdd' && trace.group !== 'done'))) {
-      try { page = await readPage(x, map) } catch (e) { if (!trace) throw e }      // 只差地图时, 有物流就够了
+      try { page = await readPage(x, map, open) } catch (e) { if (!trace) throw e }      // 只差地图时, 有物流就够了
       if (!trace && page?.no && page.no !== no) { no = page.no; if (!page.steps.length) trace = await ask(no) }
     } else if (x.order && !x.part && map && x.shop === 'pdd') page = await directTrace(x, map).catch(() => null) ?? undefined          // 签收了的也有路线, 直接问得到才要
     if (trace && page) trace = { ...trace, track: page.track }
@@ -990,8 +1073,12 @@ async function askTrace(x: Parcel, force: boolean, map: boolean): Promise<Trace>
   if (eraOf(x.shop as ShopId) !== from) return { ...trace, group }          // 查的途中退出或换了账号, 不存
   const known = ways(), many = x.shop === 'jd' && (!!trace.packages || !!known[key]?.many)
   if (whole(x, many, trace.packages, group)) { group = 'moving'; trace = { ...trace, status: '部分包裹已签收' } }
-  // 这次没读到物流时, 以前查到的留着
-  known[key] = { ...(first ? {} : known[key]), t: Date.now(), no: no || known[key]?.no || '', nos: page?.nos?.length ? page.nos : known[key]?.nos, ...(page?.company ? { company: page.company } : {}), ...(first ? { company: trace.company, group, status: trace.status, last: text, code: page?.code ?? pickCode(text) ?? known[key]?.code, station: page?.station ?? stationIn(text) ?? known[key]?.station, time: trace.steps.find(p => p.time)?.time, eta: trace.eta } : {}), ordered: page?.ordered ?? known[key]?.ordered, ...(many ? { many } : {}), v: 2 }
+  // 这次没读到物流时, 留着现在显示的. 不能把以前查的「待发货」又当成刚查到的
+  const now = first ? undefined : ordered().find(o => wayKey(o) === key), up = now?.group === 'pickup' && known[key]?.group === 'moving'          // 只有列表说到站了. 不算查过, 列表再变时才跟得上
+  const stay = known[key]?.status && now && now.group !== 'done' && !up ? { group: now.group, status: now.status, last: now.last, time: now.time } : {}
+  // 后台没拿到京东的取件码, 不算查过, 打开脚本时再补
+  const noCode = !open && x.shop === 'jd' && group === 'pickup' && !page?.code && !pickCode(text) && !known[key]?.code
+  known[key] = { ...(first ? {} : { ...known[key], ...stay }), list: cached(x.shop as ShopId)?.items.find(o => wayKey(o) === key)?.last ?? '', t: noCode ? 0 : up ? known[key].t : Date.now(), no: no || known[key]?.no || '', nos: page?.nos?.length ? page.nos : known[key]?.nos, ...(page?.company ? { company: page.company } : {}), ...(first ? { company: trace.company, group, status: trace.status, last: text, code: page?.code ?? pickCode(text) ?? known[key]?.code, station: page?.station ?? stationIn(text) ?? known[key]?.station, time: trace.steps.find(p => p.time)?.time, eta: trace.eta } : {}), ordered: page?.ordered ?? known[key]?.ordered, ...(many ? { many } : {}), v: 2 }
   AppStorage.set(WAYS_KEY, known)
   const live = new Set(joined().map(wayKey))          // 新知道的包裹也要算进来, 所以先存再清
   AppStorage.set(WAYS_KEY, Object.fromEntries(Object.entries(known).filter(([k]) => live.has(k))))
@@ -1031,30 +1118,38 @@ export const jdPhoto = async (no: string): Promise<string | undefined> => { cons
 
 /** 上次查时还在路上, 签收后要再查一次才有签收时间 */
 const late = (w?: Way) => !!w?.group && w.group !== 'done'
-/** 拼多多的列表里没有运单号和物流, 在路上的一件件补. 一次最多 4 件 */
-export async function fillWays(onEach: () => void): Promise<void> {
+/** 后台上次问每一单的时间, 没问到的也记, 免得它们一直排在前面. 只给后台用, 不影响打开脚本时补查 */
+const TRIED_KEY = 'express.tried'
+const triedAt = (x: Parcel) => AppStorage.get<Record<string, number>>(TRIED_KEY)?.[wayKey(x)] ?? 0
+const tryNow = (x: Parcel) => AppStorage.set(TRIED_KEY, { ...Object.fromEntries(Object.entries(AppStorage.get<Record<string, number>>(TRIED_KEY) ?? {}).filter(([, t]) => Date.now() - t < 86400_000)), [wayKey(x)]: Date.now() })
+/** 拼多多的列表里没有运单号和物流, 在路上的一件件补. 一次最多 4 件.
+ *  后台用时 open 为 false: 只补还没签收的, 不打开网页, 一单问不到就问下一单 */
+export async function fillWays(onEach: () => void, open = true, ttl = TTL): Promise<void> {
   if (shopState('pdd') !== 'ok') return
-  const known = ways(), age = (x: Parcel) => known[wayKey(x)]?.t ?? 0
+  const known = ways(), age = (x: Parcel) => Math.max(known[wayKey(x)]?.t ?? 0, open ? 0 : triedAt(x))
   // 签收了又没有运单号的也补, 有了单号才列得出来
-  const due = joined().filter(x => x.shop === 'pdd' && !unsent(x) && (x.group === 'done' ? (!x.no && Date.now() - age(x) > 86400_000) || (!x.time && late(known[wayKey(x)]) && Date.now() - age(x) > TTL) : Date.now() - age(x) > TTL)).sort((a, b) => Number(a.group === 'done') - Number(b.group === 'done') || age(a) - age(b)).slice(0, 4)
+  const due = joined().filter(x => x.shop === 'pdd' && !unsent(x) && (x.group === 'done' ? open && ((!x.no && Date.now() - age(x) > 86400_000) || (!x.time && late(known[wayKey(x)]) && Date.now() - age(x) > TTL)) : Date.now() - age(x) > ttl)).sort((a, b) => Number(a.group === 'done') - Number(b.group === 'done') || age(a) - age(b)).slice(0, 4)
   for (const [i, x] of due.entries()) {
     if (i) await sleep(1200)
     if (shopState('pdd') !== 'ok') return
-    await shopTrace(x, false, false)
+    if (!open) tryNow(x)
+    try { await shopTrace(x, false, false, open) } catch (e) { if (open) throw e }
     onEach()
   }
 }
 
 /** 官方商城的列表里没有运单号, 一单单补. covered 是顺丰里已经有的, 状态看顺丰的就行. 一家一次最多 6 单, 读不出就先停 */
-export async function fillStores(covered: Set<string>, onEach: () => void, onError: (id: ShopId, e: unknown) => void): Promise<void> {
-  for (const id of STORE_IDS) {
-    const known = ways(), age = (x: Parcel) => Date.now() - (known[wayKey(x)]?.t ?? 0)
-    const due = joined().filter(x => x.shop === id && (x.no ? (x.group !== 'done' || (!x.time && late(known[wayKey(x)]))) && !covered.has(x.no) && age(x) > TTL : age(x) > (x.group === 'done' ? 86400_000 : TTL)))
-      .sort((a, b) => Number(a.group === 'done') - Number(b.group === 'done')).slice(0, 6)
+export async function fillStores(ids: StoreId[], covered: Set<string>, onEach: () => void, onError: (id: ShopId, e: unknown) => void, open = true, ttl = TTL): Promise<void> {
+  for (const id of ids) {
+    const known = ways(), age = (x: Parcel) => Date.now() - Math.max(known[wayKey(x)]?.t ?? 0, open ? 0 : triedAt(x))
+    const due = joined().filter(x => x.shop === id && (open || x.group !== 'done') && (x.no ? (x.group !== 'done' || (!x.time && late(known[wayKey(x)]))) && !covered.has(x.no) && age(x) > ttl : age(x) > (x.group === 'done' ? 86400_000 : ttl)))
+      .sort((a, b) => Number(a.group === 'done') - Number(b.group === 'done') || age(b) - age(a)).slice(0, 6)
     for (const [i, x] of due.entries()) {
       if (i) await sleep(800)
-      if (shopState(id) !== 'ok') break
-      try { await shopTrace(x, false, false) } catch (e) {
+      if (shopState(id) !== 'ok' || (!open && refused(id))) break
+      if (!open) tryNow(x)
+      try { await shopTrace(x, false, false, open) } catch (e) {
+        if (!open) continue
         if (shopState(id) === 'expired') { onError(id, e); break }
         // 这一单读不出时记下来, 下次先补别的
         const now = ways(), w = now[wayKey(x)]
@@ -1068,30 +1163,30 @@ export async function fillStores(covered: Set<string>, onEach: () => void, onErr
 
 let filling = false
 /** 京东的列表里没有物流和时间, 一单单补. 每单单独排队, 用户点开的不用等全部补完. 在路上的先补, 已签收的补到时间就不再查. 一次最多 5 单, 隔 6 秒一单, 问得太急京东会停掉物流接口 */
-export async function fillJd(onEach: () => void): Promise<void> {
+export async function fillJd(onEach: () => void, open = true, ttl = TTL): Promise<void> {
   if (filling || shopState('jd') !== 'ok') return
-  const known = ways(), age = (x: Parcel) => Date.now() - ((known[wayKey(x)]?.v ? known[wayKey(x)].t : 0))
-  const due = shopParcels().filter(x => x.shop === 'jd' && (x.group === 'done' ? !x.time && age(x) > (late(known[wayKey(x)]) ? TTL : 86400_000) : age(x) > TTL))
-    .sort((a, b) => Number(a.group === 'done') - Number(b.group === 'done')).slice(0, 5)
+  const known = ways(), now = Date.now(), age = (x: Parcel) => now - Math.max(known[wayKey(x)]?.v ? known[wayKey(x)].t : 0, open ? 0 : triedAt(x))
+  const due = shopParcels().filter(x => x.shop === 'jd' && (open || (x.group !== 'done' && !early(x))) && (x.group === 'done' ? !x.time && age(x) > (late(known[wayKey(x)]) ? TTL : 86400_000) : age(x) > ttl))
+    .sort((a, b) => Number(a.group === 'done') - Number(b.group === 'done') || age(b) - age(a)).slice(0, 5)
   if (!due.length) return
   filling = true
   try {
     let missed = 0
     for (const [i, x] of due.entries()) {
-      if (i) await sleep(6000)
+      if (i) await sleep(!open && /^JD/i.test(x.no) ? 1200 : 6000)          // 有京东运单号的问京东快递, 不用等那么久
       if (shopState('jd') !== 'ok') return
-      const t = await shopTrace(x, false, false)
-      if (t.steps.length || ways()[wayKey(x)]?.ordered) { missed = 0; onEach() } else if (++missed === 2) return          // 连着两单都没有, 多半是网页又变了
+      if (!open) tryNow(x)
+      const t = await shopTrace(x, false, false, open).catch(e => { if (open) throw e; return null })
+      if (t?.steps.length || ways()[wayKey(x)]?.ordered) { missed = 0; onEach() } else if (++missed === 2) return          // 连着两单都没有, 多半是网页又变了
     }
   } finally { filling = false }
 }
 
 /** 上次读到订单列表的时间 */
 export const shopAt = (id: ShopId) => cached(id)?.t ?? 0
-export const shopsAt = () => Math.max(shopState('jd') === 'ok' ? AppStorage.get<number>(KD_AT) ?? 0 : 0, ...SHOP_IDS.map(shopAt))
 export const shopReport = () => SHOP_IDS.filter(id => shopState(id) !== 'none').map(id => {
   const w = Object.entries(ways()).filter(([k]) => k.startsWith(id + ':')).map(([, v]) => v)
-  return [`【${SHOPS[id].name}】`, id === 'jd' && kdManReport(), (id === 'jd' || id === 'pdd') && directReport(id), cached(id)?.shape ?? '还没有查到过订单', `单独查过 ${w.length} 件, 有运单号 ${w.filter(x => x.no).length}, 有物流 ${w.filter(x => x.status).length}, 有时间 ${w.filter(x => x.time).length}, 只有下单时间 ${w.filter(x => !x.time && x.ordered).length}`, maps[id] && `官方地图: ${maps[id]}`, directs[id] && `订单列表: ${directs[id]}`, reads[id] && `订单页: ${reads[id]}`, id === 'jd' && jdShape && `物流页: ${jdShape}`, id === 'jd' && kdShape && `京东快递: ${kdShape}`, id === 'pdd' && stationShape && `驿站: ${stationShape}`, shells[id], problems[id]].filter(Boolean).join('\n')
+  return [`【${SHOPS[id].name}】`, id === 'jd' && kdManReport(), (id === 'jd' || id === 'pdd') && directReport(id), cached(id)?.shape ?? '还没有查到过订单', `单独查过 ${w.length} 件, 有运单号 ${w.filter(x => x.no).length}, 有物流 ${w.filter(x => x.status).length}, 有时间 ${w.filter(x => x.time).length}, 只有下单时间 ${w.filter(x => !x.time && x.ordered).length}`, isStore(id) && renewed[id] && `续登录: ${renewed[id]}`, maps[id] && `官方地图: ${maps[id]}`, directs[id] && `订单列表: ${directs[id]}`, reads[id] && `订单页: ${reads[id]}`, id === 'jd' && jdShape && `物流页: ${jdShape}`, id === 'jd' && kdShape && `京东快递: ${kdShape}`, id === 'pdd' && stationShape && `驿站: ${stationShape}`, shells[id], problems[id]].filter(Boolean).join('\n')
 }).join('\n\n')
 
 /** 单独开一个不显示的官方页面, 用完由调用的人关掉 */

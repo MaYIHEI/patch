@@ -6,7 +6,7 @@ import { changed as tell, toError } from '../feed'
 import type { Source } from '../feed'
 import { refreshWidgetDataCacheFromStore } from '../dataStore'
 import { ACCENT, Backdrop, Card, Chevron, Fit, Rule, SIDE, Soft, Title } from '../kit'
-import { allItems, follow, keyOf, markOf, setMark, stage, stay, timeMs } from '../parcels'
+import { allItems, follow, keyOf, markOf, noTrace, setMark, stage, stay, timeMs } from '../parcels'
 import type { Item } from '../parcels'
 import { personOf } from '../people'
 import { briefOrder, detailOf, hasOrder, loadOrder, seenOrder } from '../order'
@@ -156,7 +156,7 @@ export function TracePage(props: { id: string; item?: Item }) {
     // 京东的订单信息要读几秒, 和物流一起开始读, 点进去就有
     if (own?.shop === 'jd' && hasOrder(own)) loadOrder(own).catch(() => { /* 点进去时会再读 */ })
     try {
-      const t = own ? await ofShop(own) : x?.shop === 'sf' ? await sfTrace(x, force) : await loadTrace(no, force)
+      const t = own ? await ofShop(own) : x?.shop === 'sf' ? await sfTrace(x, force) : await noTrace(no, force)
       setData(old => t.steps.length || !old?.steps.length ? t : { ...t, ...old })          // 这次没查到的, 原来显示的留着
       if (own) changed()
       // 时间线先显示, 要在后台打开官网才有的后到

@@ -86,7 +86,7 @@ export function MinePage(props: { onClose: () => void; active: boolean }) {
           <NavRow icon="bell" title="每天提醒" value={cfg.remindHour ? [cfg.remindHour, cfg.remindHour2].filter(Boolean).map(h => `${h}:00`).join('、') : '不提醒'} destination={<RemindPage />} />
           <ToggleRow icon="lock.iphone" title="取件码放锁屏" value={cfg.autoLock} onChanged={v => { change({ autoLock: v }) }} />
         </Group>
-        <Group title="小组件" note="到时间就去平台查一次物流，不只是重画。能自己查的是淘宝、顺丰、丰巢和京东快递，其他平台打开脚本时查。具体几点由系统决定，常会晚一些。">
+        <Group title="小组件" note="到时间就去各平台查一次包裹和物流，不只是重画。具体几点由系统决定，常会晚一些。">
           <NavRow icon="square.grid.2x2" title="样式库和外观" value={lookName()} destination={<WidgetsPage />} />
           <ToggleRow icon="map" title="真实地图" pro sub="「路线图」那款用" value={cfg.realMap} onChanged={realMap} />
           <PickerRow icon="clock" title="更新间隔" value={cfg.every} options={[1, 2, 4, 6].map(h => [h, `${h} 小时`] as [number, string])} onChanged={h => { change({ every: h }) }} />

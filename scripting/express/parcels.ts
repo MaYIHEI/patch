@@ -1,9 +1,9 @@
 // 把淘宝、京东、拼多多、官方商城、顺丰、丰巢的包裹、关注的单号、短信取件码合成一份, 同一件只留一条
-import { ParcelError, UNSENT, cachedParcels, loadTrace, parcelsWithGoods } from './taobao'
+import { ParcelError, UNSENT, cachedParcels, loadTrace, loginState, parcelsWithGoods } from './taobao'
 import type { Parcel, Trace } from './taobao'
 import { fcAt, fcParcels, fcState } from './fengchao'
-import { sfAt, sfParcels } from './sf'
-import { shopParcels, shopsAt } from './shops'
+import { sfAt, sfOwn, sfParcels, sfState } from './sf'
+import { SHOP_IDS, groupBy, kdTrace, pickCode, refused, shopAt, shopParcels, shopState, stationIn } from './shops'
 import { stationName } from './stations'
 import type { PickupInfo } from './types'
 
@@ -63,13 +63,16 @@ export function allItems(sms: PickupInfo[]): Item[] {
   const items: Item[] = parcelsWithGoods().map(x => ({ ...x, from: 'account' }))
   // 菜鸟按手机号收集, 京东和拼多多寄来的里面也可能有, 京东和拼多多也会发顺丰. 同一件只留一条, 缺的互相补
   const shops = shopParcels()
+  // 淘宝、顺丰登录过期后, 存着的状态不会再变, 不能盖住别家的. 到站了的, 说不清谁新就还算到站
+  const stale = new Set(loginState() === 'ok' ? [] : items), renew = (twin: Item, x: Parcel) => { if ((stale.has(twin) || (twin.shop === 'sf' && sfState() !== 'ok')) && twin.group !== 'done' && !(twin.group === 'pickup' && x.group === 'moving' && !(x.time && twin.time)) && x.last && !(x.time && twin.time && x.time < twin.time)) Object.assign(twin, { group: x.group, status: x.status, last: x.last, time: x.time, eta: x.eta, code: x.code ?? twin.code, station: x.station ?? twin.station }) }
   for (const x of [...shops, ...sfParcels()]) {
     const twin = x.no ? items.find(y => same(y.no, x.no)) : undefined
     if (twin) add(twin, x)
     if (!twin) items.push({ ...x, from: 'account' })
-    else if (x.shop === 'sf') { if (twin.group !== 'done' && !(twin.group === 'pickup' && x.group === 'done' && left(x))) Object.assign(twin, { group: x.group, status: x.status, last: x.last ?? twin.last, code: x.code ?? twin.code, station: x.station ?? twin.station, eta: x.group === 'moving' ? x.eta ?? twin.eta : undefined, time: x.time ?? twin.time, steps: x.steps, ends: x.ends }) }     // 顺丰自己的状态最准
+    else if (x.shop === 'sf' && sfState() === 'ok') { if (twin.group !== 'done' && !(twin.group === 'pickup' && x.group === 'done' && left(x))) Object.assign(twin, { group: x.group, status: x.status, last: x.last ?? twin.last, code: x.code ?? twin.code, station: x.station ?? twin.station, eta: x.group === 'moving' ? x.eta ?? twin.eta : undefined, time: x.time ?? twin.time, steps: x.steps, ends: x.ends }) }     // 顺丰自己的状态最准
     else {
       if (!twin.pic && x.pic) Object.assign(twin, { pic: x.pic, title: x.title })
+      if (x.shop !== 'sf') renew(twin, x)
       // 哪边先知道到站了就听哪边的, 取件码互相补
       if (twin.group === 'moving' && x.group === 'pickup') Object.assign(twin, { group: 'pickup', status: x.status, eta: undefined, time: x.time ?? twin.time })
       if (twin.group !== 'done' && x.group === 'done' && !(twin.group === 'pickup' && left(x))) Object.assign(twin, { group: 'done', status: x.status, eta: undefined, oldCode: twin.code, code: undefined, time: x.time ?? twin.time })
@@ -88,6 +91,7 @@ export function allItems(sms: PickupInfo[]): Item[] {
   }
   const known = new Set(items.map(x => x.no))
   for (const [no, m] of Object.entries(all)) {
+    if (m.follow && m.seen) items.filter(x => x.no === no).forEach(x => renew(x, m.seen!))
     if (m.follow && !known.has(no)) items.push({ ...(m.seen ?? { company: '快递', title: `尾号 ${no.slice(-4)}`, group: 'moving', status: '还没查到' }), no, from: 'follow' })
   }
 
@@ -141,32 +145,50 @@ export const asPickup = (x: Item): PickupInfo => {
 
 const fromTrace = (no: string, t: Trace): Parcel => ({
   no, company: t.company, title: `尾号 ${no.slice(-4)}`, group: t.group, status: t.status || '还没有物流', last: t.steps[0]?.text, time: t.steps[0]?.time,
+  ...(t.group === 'pickup' && t.steps[0] ? { code: pickCode(t.steps[0].text), station: stationIn(t.steps[0].text) } : {}),
 })
 
 export function follow(no: string, t: Trace) {
   setMark(no, { follow: true, seen: fromTrace(no, t), t: Date.now() })
 }
 
-/** 更新关注的单号. 已签收的和账号里已经有的不查; 一件查不到不影响别的 */
-export async function refreshFollowed(force = false) {
-  const known = new Set((cachedParcels()?.items ?? []).map(x => x.no))
-  const due = Object.entries(book()).filter(([no, m]) => m.follow && !known.has(no) && m.seen?.group !== 'done' && Date.now() - (m.t ?? 0) > (force ? 60_000 : FOLLOW_TTL))
+/** 只有单号时查物流: 京东的先问京东快递, 顺丰的先问顺丰, 没有再问菜鸟. 其他的问菜鸟 */
+export async function noTrace(no: string, force = false): Promise<Trace> {
+  const x: Parcel = { no, company: '', title: '', group: 'moving', status: '' }
+  const t = await kdTrace(x, no, false) ?? await sfOwn(no) ?? await loadTrace(no, force), last = t.steps[0]
+  return t.group === 'moving' && last ? { ...t, group: groupBy(last.status || t.status, last.text), status: t.status || last.status } : t
+}
+
+/** 更新关注的单号. 已签收的和账号里已经有的不查; 一件查不到不影响别的. direct: 只查京东和顺丰的, false 是只查其他的 */
+export async function refreshFollowed(force = false, direct?: boolean) {
+  const known = new Set(loginState() === 'ok' ? (cachedParcels()?.items ?? []).map(x => x.no) : [])
+  const due = Object.entries(book()).filter(([no, m]) => m.follow && (direct === undefined || /^(JD|SF)/i.test(no) === direct) && !known.has(no) && m.seen?.group !== 'done' && Date.now() - (m.t ?? 0) > (force ? 60_000 : FOLLOW_TTL)).sort((a, b) => (a[1].t ?? 0) - (b[1].t ?? 0))
   let failed: unknown
   for (const [i, [no]] of due.entries()) {
     if (i) await new Promise<void>(ok => { setTimeout(ok, 1200) })
     try {
-      const t = await loadTrace(no, force)
-      if (markOf(no).follow) setMark(no, { seen: fromTrace(no, t), t: Date.now() })
+      const t = await noTrace(no, force)
+      // 这次什么都没有时, 以前查到的留着
+      if (markOf(no).follow) setMark(no, { ...(t.steps.length || !markOf(no).seen?.last ? { seen: fromTrace(no, t) } : {}), t: Date.now() })
     } catch (e) {
-      if (e instanceof ParcelError && e.kind !== 'net') throw e
+      if (e instanceof ParcelError && e.kind !== 'net' && e.kind !== 'login') throw e          // 菜鸟没登录, 京东和顺丰的照查
       failed = e
     }
   }
   if (failed) throw failed
 }
 
-/** 最近一次从平台读到包裹的时间 */
-export const readAt = () => Math.max(cachedParcels()?.t ?? 0, shopsAt(), sfAt(), fcAt()) || undefined
+/** 显示的更新时间. 还有包裹没签收的几家里, 最久没查成的那家的. 登录过期的另外有提示, 不算 */
+export function readAt(): number | undefined {
+  const tb = cachedParcels(), shops = shopParcels(), mine = Object.values(book()).filter(m => m.follow)
+  const all: [string, number, Parcel[]][] = [
+    [loginState(), tb?.t ?? 0, tb?.items ?? []], [sfState(), sfAt(), sfParcels()], [fcState(), fcAt(), fcParcels()],
+    ...SHOP_IDS.map((id): [string, number, Parcel[]] => [refused(id) ? 'expired' : shopState(id), shopAt(id), shops.filter(x => x.shop === id)]),
+    ['ok', Math.max(0, ...mine.map(m => m.t ?? 0)), mine.flatMap(m => m.seen ?? [])],
+  ]
+  const due = all.filter(([state, t, items]) => state === 'ok' && t && items.some(x => x.group !== 'done')).map(x => x[1])
+  return (due.length ? Math.min(...due) : Math.max(...all.map(x => x[1]))) || undefined
+}
 
 export const resetMarks = () => AppStorage.set(BOOK_KEY, {})
 

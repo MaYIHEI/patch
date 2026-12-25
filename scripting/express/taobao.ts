@@ -37,17 +37,20 @@ export class ParcelError extends Error {
 }
 
 // ── 登录信息 ────────────────────────────────────────────
-let login: Login | null = null
+// 首页一直开着, 用户可能在另外打开的脚本里换了登录, 所以每次都看钥匙串变了没有
+let login: Login | null = null, from = ''
 function current(): Login {
-  if (!login) {
-    const raw = Keychain.get(LOGIN_KEY)
-    login = raw ? JSON.parse(raw) as Login : { jar: {}, state: 'none' }
-  }
+  const raw = Keychain.get(LOGIN_KEY) ?? ''
+  if (!login || raw !== from) { from = raw; login = raw ? JSON.parse(raw) as Login : { jar: {}, state: 'none' } }
   return login
 }
+/** 要安全验证或查得太频繁时停一分钟, 同一轮后面的不再问. 验证好、重新登录就清掉 */
+let stop: { e: ParcelError; t: number } | null = null
 function save(next: Login) {
+  stop = null
   login = next
-  if (!Keychain.set(LOGIN_KEY, JSON.stringify(next))) throw new ParcelError('net', '登录信息没能存进钥匙串')
+  from = JSON.stringify(next)
+  if (!Keychain.set(LOGIN_KEY, from)) throw new ParcelError('net', '登录信息没能存进钥匙串')
 }
 export const loginState = () => current().state
 export const loginJar = () => ({ ...current().jar })
@@ -130,14 +133,16 @@ async function mtop(jar: Jar, api: string, data: Record<string, unknown>, v = '1
 
 /** 用已存的登录信息调用, 顺手存下新令牌, 过期就记下来 */
 export async function call(api: string, data: Record<string, unknown>, v?: string, page?: Page) {
+  if (stop && Date.now() - stop.t < 60_000) throw stop.e
   const now = current(), jar = { ...now.jar }, before = JSON.stringify(jar)
   try {
     const r = await mtop(jar, api, data, v, page)
     // 查的途中可能退出或换了账号, 别把旧的写回去
-    if (login === now && JSON.stringify(jar) !== before) save({ ...now, jar })
+    if (current() === now && JSON.stringify(jar) !== before) save({ ...now, jar })
     return r
   } catch (e) {
-    if (e instanceof ParcelError && e.kind === 'login' && login === now && now.state === 'ok') save({ ...now, state: 'expired' })
+    if (e instanceof ParcelError && (e.kind === 'verify' || e.kind === 'busy')) stop = { e, t: Date.now() }
+    if (e instanceof ParcelError && e.kind === 'login' && current() === now && now.state === 'ok') save({ ...now, state: 'expired' })
     throw e
   }
 }

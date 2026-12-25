@@ -1,6 +1,7 @@
 // 包裹页: 问候、结论、四个数, 下面是看板
-import { Button, HStack, Image, NavigationStack, ProgressView, RoundedRectangle, ScrollView, ScrollViewReader, Script, Spacer, Text, VStack, ZStack, useEffect, useState } from 'scripting'
+import { AppEvents, Button, HStack, Image, NavigationStack, ProgressView, RoundedRectangle, ScrollView, ScrollViewReader, Script, Spacer, Text, VStack, ZStack, useEffect, useRef, useState } from 'scripting'
 import { BRANDS } from '../accounts'
+import { refreshWidgetDataCacheFromStore } from '../dataStore'
 import { FONT, GAP, MOTION } from '../design'
 import { SOURCES, load, reread, stateOf, useFeed } from '../feed'
 import type { Source } from '../feed'
@@ -39,12 +40,29 @@ const Waiting = () => {
   )
 }
 
-/** first 是从小组件点进来的那件, 直接打开它 */
-export function HomePage(props: { onClose: () => void; first?: string }) {
+/** first 是从小组件点进来的那件, 直接打开它. home 是放在 Scripting 首页时: 没有关闭, 换成身份码和我的 */
+export function HomePage(props: { onClose?: () => void; first?: string; home?: { mine: () => void; code: () => void } }) {
   const { items, loading, ready } = useFeed()
   const [hold] = useState(newHold)
   const [act] = useState<Act>(() => ({ open: opener(hold), all: () => hold.go('all'), station: id => hold.go({ station: id }) }))
-  useEffect(() => { reread(); load() }, [])
+  const top = useRef<(() => void) | null>(null)
+  useEffect(() => { reread(); if (!props.home) load() }, [])
+  // 首页一直开着, 切回来和重新打开 App 时再看一次. 五分钟内只重读存着的, 没查成时也不会一直敲
+  useEffect(() => {
+    if (!props.home) return
+    let asked = 0
+    const look = () => {
+      refreshWidgetDataCacheFromStore().then(() => reread())
+      if (Date.now() - asked < 5 * 60_000) return
+      asked = Date.now()
+      load()
+    }
+    const phase = (p: string) => { if (p === 'active') look() }
+    look()
+    AppEvents.scenePhase.addListener(phase)
+    const off = Script.onHomeTabEvent(e => { if (e === 'selected') look(); else if (e === 'reselected') top.current?.() })
+    return () => { AppEvents.scenePhase.removeListener(phase); off() }
+  }, [])
   useEffect(() => { const x = ready && items.find(y => idOf(y) === props.first); if (x) act.open(x) }, [ready])
   const { wait, move, now } = sortOut(items), late = Math.max(0, ...wait.map(x => stay(x)?.days ?? 0)), none = SOURCES.every(id => stateOf(id) === 'none'), fresh = !items.length && loading && !none, at = readAt()
   const h = new Date().getHours(), hello = h < 5 || h >= 18 ? '晚上好' : h < 11 ? '早上好' : h < 14 ? '中午好' : '下午好'
@@ -53,14 +71,14 @@ export function HomePage(props: { onClose: () => void; first?: string }) {
   return (
     <NavigationStack>
       <ZStack navigationTitle="包裹" navigationBarTitleDisplayMode="inline" toolbar={{
-        topBarLeading: <Button title="关闭" systemImage="xmark" action={props.onClose} />,
-        topBarTrailing: [<Button key="find" title="搜索" systemImage="magnifyingglass" action={() => hold.go('search')} />, <Button key="add" title="添加" systemImage="plus" action={() => hold.go('add')} />],
+        topBarLeading: props.home ? <Button title="我的" systemImage="person.crop.circle" action={props.home.mine} /> : <Button title="关闭" systemImage="xmark" action={props.onClose!} />,
+        topBarTrailing: [...(props.home ? [<Button key="code" title="身份码" systemImage="barcode" action={props.home.code} />] : []), <Button key="find" title="搜索" systemImage="magnifyingglass" action={() => hold.go('search')} />, <Button key="add" title="添加" systemImage="plus" action={() => hold.go('add')} />],
       }}>
         <Backdrop />
         <Door hold={hold} />
-        <ScrollViewReader>{reader => <ScrollView scrollIndicator="hidden" refreshable={() => load(true)}>
+        <ScrollViewReader>{reader => { top.current = () => withAnimation(MOTION.move(), () => reader.scrollTo('head', 'top')); return <ScrollView scrollIndicator="hidden" refreshable={() => load(true)}>
           <Fit><VStack alignment="leading" spacing={GAP} padding={{ horizontal: SIDE, bottom: 30 }} swipeActionsContainer>
-            <VStack alignment="leading" spacing={3} padding={{ horizontal: 4, bottom: 4 }}>
+            <VStack key="head" alignment="leading" spacing={3} padding={{ horizontal: 4, bottom: 4 }}>
               <Text font={FONT.text} fontWeight="semibold" foregroundStyle={ACCENT}>{hello}</Text>
               <Text font={30} fontWeight="bold" contentTransition="numericText">{head}</Text>
               <Text font={FONT.text} foregroundStyle="secondaryLabel">{sub}</Text>
@@ -75,7 +93,7 @@ export function HomePage(props: { onClose: () => void; first?: string }) {
               <Text font={FONT.tag} foregroundStyle="tertiaryLabel">{[loading ? '正在更新' : at ? agoOf(at) : '', `版本 ${Script.metadata.version}`].filter(Boolean).join(' · ')}</Text>
             </HStack>
           </VStack></Fit>
-        </ScrollView>}</ScrollViewReader>
+        </ScrollView> }}</ScrollViewReader>
       </ZStack>
     </NavigationStack>
   )
