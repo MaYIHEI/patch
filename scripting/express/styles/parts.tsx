@@ -53,11 +53,12 @@ export const whenOf = (t?: number) => !t ? "" : days(t) === 0 ? clockOf(t) : day
 export const hoursOf = (x: Tile) => openNow(x.hours)?.text ?? ""
 export const dots = (...all: (string | false | undefined)[]) => all.filter(Boolean).join(" · ")
 
-export const Again = () => <Button buttonStyle="plain" intent={LookIntent(undefined)}><Image systemName="arrow.clockwise" font={12} fontWeight="semibold" foregroundStyle={C.sub} frame={{ width: 28, height: 28, alignment: "trailing" }} contentShape="rect" /></Button>
+/** 上次查到的时间和刷新 */
+export const Again = (props: { at?: number; text?: string }) => <Button buttonStyle="plain" intent={LookIntent(undefined)}><HStack spacing={5} frame={{ height: 28 }} contentShape="rect"><Note text={props.text ?? whenOf(props.at)} size={11} /><Image systemName="arrow.clockwise" font={12} fontWeight="semibold" foregroundStyle={C.sub} /></HStack></Button>
 export const Foot = ({ data }: { data: WidgetDataCache }) => (
   <HStack spacing={2} frame={{ height: 20 }}>
     {data.tiles.relogin ? <Note text={`${data.tiles.relogin} 个账号要重新登录`} size={11} color={C.tone("systemOrange")} bold /> : <Note text={data.tiles.month ? `本月收了 ${data.tiles.month} 件` : ""} size={11} />}
-    <Spacer minLength={4} />{data.parcelsAt ? <Note text={dots(days(data.parcelsAt) > 0 && dayOf(data.parcelsAt), clockOf(data.parcelsAt))} size={11} /> : null}<Again />
+    <Spacer minLength={4} /><Again text={data.parcelsAt ? dots(days(data.parcelsAt) > 0 && dayOf(data.parcelsAt), clockOf(data.parcelsAt)) : ""} />
   </HStack>
 )
 

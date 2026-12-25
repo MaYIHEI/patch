@@ -12,7 +12,7 @@ import type { Ask, StoreId } from './stores'
 import type { More, Pack, Parcel, Point, SpotInfo, Step, Trace, Track } from './taobao'
 
 export type ShopId = 'jd' | 'pdd' | StoreId
-export const SHOPS: Record<ShopId, { name: string; orders: string; site: RegExp; cookie?: string; login: RegExp; read: (order: any) => Parcel | null }> = {
+export const SHOPS: Record<ShopId, { name: string; orders: string; site: RegExp; sso?: RegExp; cookie?: string; login: RegExp; read: (order: any) => Parcel | null }> = {
   jd: { name: '京东', orders: 'https://trade.m.jd.com/order/orderlist_jdm.shtml?orderType=all&source=m_outer_jx_order', site: /(^|\.)jd\.com$/i, cookie: 'pt_key', login: /\/\/(plogin|passport)\.|nopassword/i, read: fromJd },
   pdd: { name: '拼多多', orders: 'https://mobile.yangkeduo.com/orders.html', site: /(^|\.)(yangkeduo|pinduoduo)\.com$/i, cookie: 'PDDAccessToken', login: /\/login|passport/i, read: fromPdd },
   ...STORES,
@@ -161,15 +161,15 @@ const shells: Partial<Record<ShopId, string>> = {}      // 排查用
 
 /** 存下登录. 没有专门 Cookie 可认的, 看到订单 (seen) 才算登录成功 */
 async function keep(id: ShopId, web: WebViewController, seen: boolean): Promise<boolean> {
-  const { site, cookie } = SHOPS[id]
-  const cookies = (await web.getAllCookies()).filter(c => c.value && site.test(c.domain.replace(/^\./, '')))
+  const { site, sso, cookie } = SHOPS[id], from = (c: { domain: string }, at?: RegExp) => !!at?.test(c.domain.replace(/^\./, ''))
+  const cookies = (await web.getAllCookies()).filter(c => c.value && (from(c, site) || from(c, sso)))
     .map(({ name, value, domain, path, isSecure, isHTTPOnly }) => ({ name, value, domain, path, isSecure, isHTTPOnly }))
-  if (cookie ? !cookies.some(c => c.name === cookie) : !seen) return false
+  if (cookie ? !cookies.some(c => c.name === cookie && from(c, site)) : !seen) return false
   saveLogin(id, { cookies, state: 'ok' })
   return true
 }
 
-/** 每 1/4 秒看一次, 直到 probe 有结果. 停在登录页两秒以上才算过期, 正常打开时也可能一闪而过 */
+/** 每 1/4 秒看一次, 直到 probe 有结果. 停在登录页两秒以上才算过期, 正常打开时也可能一闪而过. 能自动续上的多等几秒 */
 export async function until<T>(id: ShopId, web: WebViewController, seconds: number, probe: () => Promise<T | null> | T | null): Promise<T | null> {
   for (let i = 0, atLogin = 0; i < seconds * 4; i++) {
     await sleep(250)
@@ -177,7 +177,7 @@ export async function until<T>(id: ShopId, web: WebViewController, seconds: numb
     if (got) return got
     if (readLogin(id) && eras.has(web) && eras.get(web) !== eraOf(id)) return null          // 换账号了, 别把新的登录算成过期
     atLogin = SHOPS[id].login.test(web.url ?? '') ? atLogin + 1 : 0
-    if (atLogin >= 8) {
+    if (atLogin >= (SHOPS[id].sso ? 24 : 8)) {
       const old = readLogin(id)
       if (old) saveLogin(id, { ...old, state: 'expired' })
       throw new ParcelError('login', `${SHOPS[id].name}登录已过期，请重新登录`)
@@ -296,6 +296,7 @@ function store(id: ShopId, caught: any[][], cut = false): void {
 
 // ── 京东快递和拼多多驿站给的取件码 ──────────────────────
 /** 订单里没有取件码, 从京东快递的列表、拼多多的驿站页补. 按运单号或订单号对上 */
+const KD_AT = 'express.jd.kd.t'      // 京东快递上次查到的时间
 const HINTS = { jd: 'express.jd.kd', pdd: 'express.pdd.station' }
 const hints = (id: 'jd' | 'pdd') => AppStorage.get<Parcel[]>(HINTS[id]) ?? []
 const STATION = 'https://mobile.yangkeduo.com/mdkd/package'
@@ -343,21 +344,30 @@ async function quickJd(first: boolean, onEach: () => void): Promise<Parcel[]> {
     const { items, shape } = await kdList(jdCookie())
     kdShape = shape
     if (eraOf('jd') !== from) return []
-    if (shopState('jd') === 'ok') AppStorage.set(HINTS.jd, items)
+    if (shopState('jd') === 'ok') { AppStorage.set(HINTS.jd, items); AppStorage.set(KD_AT, Date.now()) }
     // 还没有订单时才先显示, 不盖掉已有的
     if (first && items.length && !cached('jd') && shopState('jd') === 'ok') { AppStorage.set(keyOf('jd'), { v: 3, t: 0, items, shape: KD_ONLY } as Orders); onEach() }
     return items
   } catch (e) { kdShape = (e as Error).message; return [] }
 }
 
-/** 后台只更新京东快递的列表, 取件码和到站都在里面 */
+/** 只更新京东快递的列表, 取件码和到站都在里面 */
 export const loadKd = async () => { if (shopState('jd') === 'ok') await quickJd(false, () => {}) }
+/** 后台用: 京东快递和各家订单, 只走直连, 不打开网页 */
+export const loadQuick = (force = false) => [
+  loadKd(),
+  ...SHOP_IDS.map(async id => {
+    if (shopState(id) !== 'ok' || Date.now() - shopAt(id) < (force ? 60_000 : TTL)) return
+    if (isStore(id)) await directOrders(id)
+    else if (id === 'jd' || id === 'pdd') await directList(id, () => {}, false)
+  }),
+]
 
 // ── 小米、华为直连 ──────────────────────────────────────
 const directs: Partial<Record<ShopId, string>> = {}      // 排查用
 /** 和官方网页发一样的请求, 只带那个网址自己的 Cookie. 返回里补上网址, 和从网页抄到的一样读 */
 async function askStore(id: StoreId, q: Ask): Promise<any> {
-  const cookies = readLogin(id)?.cookies ?? [], host = q.url.split('/')[2], origin = SHOPS[id].orders.match(/^https:\/\/[^/]+/)![0]
+  const cookies = readLogin(id)?.cookies ?? [], from = eraOf(id), host = q.url.split('/')[2], origin = SHOPS[id].orders.match(/^https:\/\/[^/]+/)![0]
   const csrf = id === 'hw' ? cookies.find(c => c.name === 'CSRF-TOKEN')?.value : undefined
   const res = await fetch(q.url, {
     method: 'POST', timeout: 15,
@@ -367,6 +377,9 @@ async function askStore(id: StoreId, q: Ask): Promise<any> {
     },
     body: q.form ? Object.entries(q.body).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&') : JSON.stringify(q.body),
   } as any)
+  // 接口顺便给的新登录也要存, 不然旧的到期就断了
+  const old = readLogin(id), fresh = (res.cookies ?? []).filter(c => c.value && SHOPS[id].site.test(c.domain.replace(/^\./, '')))
+  if (old?.state === 'ok' && eraOf(id) === from && fresh.length) saveLogin(id, { ...old, cookies: [...old.cookies.filter(o => !fresh.some(c => c.name === o.name && c.domain.replace(/^\./, '') === o.domain.replace(/^\./, ''))), ...fresh.map(({ name, value, domain, path, isSecure, isHTTPOnly }) => ({ name, value, domain, path, isSecure, isHTTPOnly }))] })
   return { ...parsedText(await res.text()), __url: q.url }
 }
 /** 问不到, 或者一单都没有时返回 false, 再打开官方网页看 */
@@ -409,7 +422,7 @@ export function pddOrders(r: any): any[] {
 }
 const cookiesOf = (id: ShopId) => readLogin(id)?.cookies ?? []
 /** 直接问订单. 问不到时返回 false, 再打开官方网页看 */
-async function directList(id: 'jd' | 'pdd', onEach: () => void): Promise<boolean> {
+async function directList(id: 'jd' | 'pdd', onEach: () => void, open = true): Promise<boolean> {
   const from = eraOf(id), cookies = cookiesOf(id), good = () => shopState(id) === 'ok' && eraOf(id) === from, pages: any[][] = [], seen = new Set<string>()
   const key = (o: any) => s(o.orderId) || s(o.order_sn) || s(o.waybillFloor?.waybillNo)
   let offset = '', none = false, cut = false
@@ -440,7 +453,7 @@ async function directList(id: 'jd' | 'pdd', onEach: () => void): Promise<boolean
   // 真的一单都没有. 以前有过的不信, 打开网页再看一眼
   if (!pages.length && (!none || cached(id)?.items.length)) return false
   store(id, pages, cut)
-  if (id === 'pdd') { onEach(); await directStations(cookies).catch(() => { stationSeen = false; stationShape = '没连上'; return true }) || await visit('pdd', (web, _, extra) => readStations(web, extra)) }
+  if (id === 'pdd') { onEach(); await directStations(cookies).catch(() => { stationSeen = false; stationShape = '没连上'; return true }) || (open && await visit('pdd', (web, _, extra) => readStations(web, extra))) }
   return true
 }
 const stationsOf = (r: any) => holder(r, 'combine_list') ?? holder([r], 'packageInfo')?.packageInfo ?? null
@@ -1075,7 +1088,7 @@ export async function fillJd(onEach: () => void): Promise<void> {
 
 /** 上次读到订单列表的时间 */
 export const shopAt = (id: ShopId) => cached(id)?.t ?? 0
-export const shopsAt = () => Math.max(0, ...SHOP_IDS.map(shopAt))
+export const shopsAt = () => Math.max(shopState('jd') === 'ok' ? AppStorage.get<number>(KD_AT) ?? 0 : 0, ...SHOP_IDS.map(shopAt))
 export const shopReport = () => SHOP_IDS.filter(id => shopState(id) !== 'none').map(id => {
   const w = Object.entries(ways()).filter(([k]) => k.startsWith(id + ':')).map(([, v]) => v)
   return [`【${SHOPS[id].name}】`, id === 'jd' && kdManReport(), (id === 'jd' || id === 'pdd') && directReport(id), cached(id)?.shape ?? '还没有查到过订单', `单独查过 ${w.length} 件, 有运单号 ${w.filter(x => x.no).length}, 有物流 ${w.filter(x => x.status).length}, 有时间 ${w.filter(x => x.time).length}, 只有下单时间 ${w.filter(x => !x.time && x.ordered).length}`, maps[id] && `官方地图: ${maps[id]}`, directs[id] && `订单列表: ${directs[id]}`, reads[id] && `订单页: ${reads[id]}`, id === 'jd' && jdShape && `物流页: ${jdShape}`, id === 'jd' && kdShape && `京东快递: ${kdShape}`, id === 'pdd' && stationShape && `驿站: ${stationShape}`, shells[id], problems[id]].filter(Boolean).join('\n')

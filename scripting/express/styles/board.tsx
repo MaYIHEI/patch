@@ -34,7 +34,7 @@ function MiniTabs(props: P & { more?: any }) {
       )
       return n[k] ? <Tap key={name} slot={slot} to={on ? {} : { part: k }}>{cell}</Tap> : <HStack key={name} spacing={0}>{cell}</HStack>
     })}
-    <Spacer minLength={0} />{props.more ?? <Again />}
+    <Spacer minLength={0} />{props.more ?? <Again at={data.parcelsAt} />}
   </HStack>
 }
 

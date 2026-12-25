@@ -20,7 +20,7 @@ export function TableL(p: P) {
     <Sheet inset={12}>
       <HStack spacing={2} padding={{ horizontal: 4 }}>
         {([["全部", undefined, list.length], ["待取", 0, list.filter(x => !x.part).length], ["在路上", ROADS, list.filter(x => x.part).length]] as [string, number | undefined, number][]).map(([name, to, n]) => <Tap key={name} slot={slot} to={{ part: to }}><Text font={13} fontWeight="semibold" foregroundStyle={part === to ? C.accent : C.sub} padding={{ horizontal: 10 }} frame={{ height: 30 }} background={<Capsule fill={part === to ? C.fill : "clear"} />} contentShape="rect">{`${name} ${n}`}</Text></Tap>)}
-        <Spacer minLength={0} />{pages > 1 ? <Tap slot={slot} to={{ part, page: (page + 1) % pages }}><HStack spacing={4} padding={{ horizontal: 6 }} frame={{ height: 30 }} contentShape="rect"><Note text={`${page + 1}/${pages}`} bold /><More /></HStack></Tap> : <Again />}
+        <Spacer minLength={0} />{pages > 1 ? <Tap slot={slot} to={{ part, page: (page + 1) % pages }}><HStack spacing={4} padding={{ horizontal: 6 }} frame={{ height: 30 }} contentShape="rect"><Note text={`${page + 1}/${pages}`} bold /><More /></HStack></Tap> : <Again at={p.data.parcelsAt} />}
       </HStack>
       <VStack spacing={2} padding={{ top: 7 }}>{here.map((x, i) => (
         <Tap key={x.id} slot={slot} to={{ part, page, id: x.id }}>
@@ -90,7 +90,7 @@ export function FlowL(p: P) {
   for (const [i, e] of all.entries()) {
     const d = days(e.t), fresh = d !== day
     if ((room -= 27 + (fresh ? i ? 33 : 26 : 0)) < 0) break
-    if (fresh) rows.push(<VStack key={`h${i}`} alignment="leading" spacing={0} padding={{ top: i ? 6 : 0 }}>{i ? <Line /> : null}<HStack frame={{ height: 26 }}><Text font={14} fontWeight="bold">{dayOf(e.t!)}</Text><Spacer minLength={0} />{i ? null : <><Note text={p.data.parcelsAt ? `更新于 ${clockOf(p.data.parcelsAt)}` : ""} size={11} /><Again /></>}</HStack></VStack>)
+    if (fresh) rows.push(<VStack key={`h${i}`} alignment="leading" spacing={0} padding={{ top: i ? 6 : 0 }}>{i ? <Line /> : null}<HStack frame={{ height: 26 }}><Text font={14} fontWeight="bold">{dayOf(e.t!)}</Text><Spacer minLength={0} />{i ? null : <Again text={p.data.parcelsAt ? `更新于 ${whenOf(p.data.parcelsAt)}` : ""} />}</HStack></VStack>)
     day = d
     rows.push(<HStack key={String(i)} spacing={8} frame={{ height: 27 }}><Text font={12} monospacedDigit foregroundStyle={C.sub} frame={{ width: 36, alignment: "leading" }}>{clockOf(e.t!)}</Text><Circle fill={partColor(e.k)} frame={{ width: 7, height: 7 }} /><Text font={13} fontWeight="semibold" lineLimit={1} frame={{ maxWidth: 84, alignment: "leading" }} fixedSize={{ horizontal: e.name.length < 7, vertical: false }}>{e.name}</Text><Text font={13} fontWeight={e.code ? "semibold" : "regular"} foregroundStyle={e.code ? C.accent : C.sub} lineLimit={1}>{e.text}</Text><Spacer minLength={0} /></HStack>)
   }

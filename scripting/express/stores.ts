@@ -12,6 +12,7 @@ type Store = {
   name: string
   orders: string
   site: RegExp             // 只收、只放回这些域名的 Cookie
+  sso: RegExp              // 账号中心. 商城的登录过几天就到期, 官方网页靠它自动续上. 只放回网页, 不发给接口
   cookie?: string          // 登录后才有的 Cookie. 没有写的, 看到订单才算登录
   login: RegExp
   urls: string             // 只抄这些接口的返回
@@ -75,7 +76,7 @@ function hwTrace(all: any[]): StoreTrace | null {
 
 export const STORES: Record<StoreId, Store> = {
   mi: {
-    name: '小米商城', orders: 'https://m.mi.com/order/list', direct: { list: n => miAsk('order_list', { type: '', ...(n > 1 ? { pageindex: n } : {}) }), one: id => miAsk('order_view', { order_id: id }) }, site: /(^|\.)mi\.com$/i, cookie: 'serviceToken', login: /\/\/account\.xiaomi\.com/i,
+    name: '小米商城', orders: 'https://m.mi.com/order/list', direct: { list: n => miAsk('order_list', { type: '', ...(n > 1 ? { pageindex: n } : {}) }), one: id => miAsk('order_view', { order_id: id }) }, site: /(^|\.)mi\.com$/i, sso: /(^|\.)xiaomi\.com$/i, cookie: 'serviceToken', login: /\/\/account\.xiaomi\.com/i,
     urls: 'miorder\\/order_(list|view)', page: id => `https://m.mi.com/order/view/${id}`,
     list: r => /\/order_list$/.test(s(r?.__url)) && Array.isArray(r?.data?.list) ? r.data.list : null,
     idOf: o => s(o?.order_id), word: o => s(o?.order_status_info?.info),
@@ -88,7 +89,7 @@ export const STORES: Record<StoreId, Store> = {
     },
   },
   hw: {
-    name: '华为商城', orders: 'https://m.vmall.com/member/order', site: /(^|\.)vmall\.com$/i, login: /\/\/[\w.-]*\.huawei\.com/i,
+    name: '华为商城', orders: 'https://m.vmall.com/member/order', site: /(^|\.)vmall\.com$/i, sso: /(^|\.)huawei\.com$/i, login: /\/\/[\w.-]*\.huawei\.com/i,
     direct: { list: n => ({ url: 'https://openapi.vmall.com/mcp/order/queryOrderListNoneCar', body: { pageNo: n, pageSize: 10, live: 1, queryHis: false, optionalDataForEopRtn: ['shopBaseInfo'], optionalDataList: ['skuCodeTopicDTO'], sortType: 'DESC', fromRN: true, portal: 2, country: 'CN', lang: 'zh_CN' } }),
       one: id => ({ url: 'https://openapi.vmall.com/mcp/v2/order/queryOrderDetail', body: { orderCode: id, live: 0, optionalDataList: ['orderDetail', 'orderContactList', 'orderDelivery', 'orderShipmentList', 'orderLogisticsList', 'orderLogList', 'orderServiceLog'], optionalDataForEopRtn: ['orderShipmentPackages', 'unShipProductInfoList', 'fromRN', 'shippingTimeMsg', 'storeFlashSendLogistics'], portal: 2, country: 'CN', lang: 'zh_CN' } }) },
     urls: 'mcp\\/(v\\d\\/)?(order\\/queryOrder(List|Detail)|queryUserOrderDetail)', page: id => `https://m.vmall.com/bpreact/order/trace?orderCode=${id}`,
