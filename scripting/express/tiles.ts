@@ -3,6 +3,7 @@ import { fcState } from './fengchao'
 import { statsOf } from './history'
 import { STAGES, keyOf, stage, timeMs } from './parcels'
 import type { Item } from './parcels'
+import { fitPic } from './look'
 import { cityIn, citiesOf } from './route'
 import type { Spot } from './route'
 import { sfState } from './sf'
@@ -69,9 +70,9 @@ export function tilesOf(all: Item[]): Tiles {
 }
 
 // 小组件内存小, 又等不了网络, 所以图先缩小存在本机. 存文件会弹出「读写文件」的权限, 所以放在 Storage 里
-// 2 是列表里的小图, 3 是「大片」用的大图, 只存最前面几件. 名字对不上的旧图会当成不用的删掉
+// 2 是列表里的小图, 4 是「大片」用的大图, 只存最前面几件. 名字对不上的旧图会当成不用的删掉
 const PIC = 'express.pic.', SMALL = 400, BIG = 900, BIGS = 8
-const picKey = (url: string, big = false) => `${PIC}${big ? 3 : 2}.` + url.replace(/[^\w]/g, '').slice(-80)
+const picKey = (url: string, big = false) => `${PIC}${big ? 4 : 2}.` + url.replace(/[^\w]/g, '').slice(-80)
 const saved = (key: string) => { const d = Storage.getData(key); return d ? UIImage.fromData(d) : null }
 export const picOf = (url?: string, big = false) => url ? (big ? saved(picKey(url, true)) : null) ?? saved(picKey(url)) : null
 /** 平台给的多半是缩略图, 换成大图的地址 */
@@ -90,17 +91,19 @@ function wanted({ list, done }: Pics) {
 }
 /** 缩小了存下来 */
 function shrink(img: UIImage, key: string, side: number) {
-  const k = Math.min(1, side / Math.min(img.width, img.height)), data = (img.preparingThumbnail({ width: Math.round(img.width * k), height: Math.round(img.height * k) }) ?? img).toJPEGData(0.8)
+  const data = fitPic(img, side / Math.min(img.width, img.height)).toJPEGData(0.8)
   if (data) Storage.setData(key, data)
 }
-/** 小组件自己补图. 它的内存只有 30MB 左右, 用超了会被系统关掉, 所以一张张来, 解开以后占不到剩下的三分之一才解. 先补小图, 再补大图 */
-export async function keepPicsSmall(tiles: Pics, tried: Set<string>): Promise<void> {
+/** 小组件自己补图. 它的内存只有 30MB 左右, 用超了会被系统关掉, 所以一张张来, 解开以后占不到剩下的三分之一才解. 解过的图不会马上放掉,
+ * 所以一轮最多补三张, 还要留够画小组件用的, 剩下的下次再补. 先补小图, 再补大图 */
+export async function keepPicsSmall(tiles: Pics, round: { tried: Set<string>; left: number }): Promise<void> {
   const { urls, bigs } = wanted(tiles)
   for (const [url, key, side] of [...urls.map(u => [u, picKey(u), SMALL] as const), ...bigs.map(u => [bigUrl(u), picKey(u, true), BIG] as const)]) {
-    if (!/^https:/.test(url) || Storage.contains(key) || tried.has(key)) continue
-    tried.add(key)
+    if (!/^https:/.test(url) || Storage.contains(key) || round.tried.has(key)) continue
+    if (!round.left || Device.availableMemory < 14e6) return
+    round.tried.add(key)
     const img = await Promise.race([fetched(url), new Promise<null>(ok => { setTimeout(() => ok(null), 4000) })])
-    try { if (img && img.width * img.height * 4 < Device.availableMemory / 3) shrink(img, key, side) } catch (e) { console.error(e) }
+    try { if (img && img.width * img.height * 4 < Device.availableMemory / 3) { round.left--; shrink(img, key, side) } } catch (e) { console.error(e) }
   }
 }
 /** 补上没存过的. 返回有没有新的 */

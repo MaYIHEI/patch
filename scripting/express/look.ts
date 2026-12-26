@@ -19,12 +19,17 @@ export const setLook = (l: Look) => Storage.set(LOOK_KEY, l)
 export const getDefaults = () => (Storage.get(DEFAULTS_KEY) ?? {}) as Partial<Record<Family, string>>
 export const setDefault = (f: Family, id: string) => Storage.set(DEFAULTS_KEY, { ...getDefaults(), [f]: id })
 
-export const photo = () => { const d = Storage.getData(PHOTO_KEY); return d ? UIImage.fromData(d) : null }
+/** 小组件里一张图的像素总数有上限, 有的手机只有 71 万, 超了整个小组件都画不出来. */
+export const fitPic = (img: UIImage, k = 1) => {
+  k = Math.min(1, k, Math.sqrt(640_000 / (img.width * img.height)))
+  return k < 1 ? img.preparingThumbnail({ width: Math.floor(img.width * k), height: Math.floor(img.height * k) }) ?? img : img
+}
+export const photo = () => { const d = Storage.getData(PHOTO_KEY), img = d && UIImage.fromData(d); return img ? fitPic(img) : null }
 /** 从相册选背景. 小组件内存只有 30MB 左右, 缩小了再存. 没选返回 false */
 export async function pickPhoto(): Promise<boolean> {
   const [img] = await Photos.pickPhotos(1) ?? []
   if (!img) return false
-  const k = Math.min(1, 1000 / Math.max(img.width, img.height)), data = (img.preparingThumbnail({ width: Math.round(img.width * k), height: Math.round(img.height * k) }) ?? img).toJPEGData(0.8)
+  const data = fitPic(img, 1000 / Math.max(img.width, img.height)).toJPEGData(0.8)
   if (data) Storage.setData(PHOTO_KEY, data)
   return !!data
 }
