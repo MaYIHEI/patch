@@ -3,6 +3,7 @@
 // - 拼多多、淘宝、京东直接要不到时, 在后台打开官方的身份码网页, 把画好的条码原样拿出来
 // 网址、页面上的位置和拼多多的处理来自 xianhe51920/handycode (MIT, 见 LICENSE)
 import { kdCode } from './jdexpress'
+import { log, place } from './log'
 import { SHOPS, jdCookie, pddCode, openHidden, shopState } from './shops'
 import { ParcelError, UA, identityCode, loginJar, loginState } from './taobao'
 import type { IdInfo } from './taobao'
@@ -72,6 +73,7 @@ async function direct(kind: CodeKind, me: Open, set: (now: Code) => void): Promi
     let got: IdInfo | null
     try { got = await (kind === 'jd' ? kdCode(jdCookie()) : kind === 'pdd' ? pddCode() : identityCode(kind)) } catch (e) {
       if (me.closed) return true
+      log(`身份码 ${kind}: ${(e as Error).message}`)
       if (kind === 'jd') return false
       if (e instanceof ParcelError && e.kind === 'login') { set({ state: 'login' }); return true }
       if (kind === 'taobao') return false
@@ -81,6 +83,7 @@ async function direct(kind: CodeKind, me: Open, set: (now: Code) => void): Promi
     if (me.closed) return true
     if (!got) return false
     const until = Date.now() + got.seconds * 1000 - 5000
+    log(`身份码 ${kind}: 出码了`)
     set({ state: 'ok', text: got.code, phone: got.phone, until, info: got })
     while (Date.now() < until && !me.closed) await sleep(1000)
   }
@@ -98,6 +101,7 @@ export async function startCode(kind: CodeKind) {
   if (await direct(kind, me, set)) return
   if (me.closed) return
   if (kind === 'cainiao') return
+  log(`身份码 ${kind}: 改用隐藏的官方页面`)
   try {
     const web = await (kind === 'taobao' ? openTaobaoHidden(site.url) : openHidden(kind, site.url))
     if (me.closed) return web.dispose()
@@ -109,10 +113,11 @@ export async function startCode(kind: CodeKind) {
       const got = JSON.parse(String(await web.evaluateJavaScript<any>(probeOf(site)).catch(() => null) || 'null'))
       if (me.closed) return
       atLogin = got?.login || site.login.test(web.url ?? '') ? atLogin + 1 : 0
-      if (atLogin > 5) { stopCode(kind); opened[kind] = { ...me, web: null, now: { state: 'login' } }; listeners.forEach(f => f()); return }
+      if (atLogin > 5) { log(`身份码 ${kind}: 官方页面要登录, 停在 ${place(web.url ?? '')}`); stopCode(kind); opened[kind] = { ...me, web: null, now: { state: 'login' } }; listeners.forEach(f => f()); return }
       if (got?.image && got.image !== last) {
         const data = Data.fromBase64String(got.image.slice(got.image.indexOf(',') + 1)), image = data && UIImage.fromData(data)
         if (!image) throw new Error('条码图片打不开')
+        if (!last) log(`身份码 ${kind}: 从官方页面拿到了`)
         last = got.image
         set({ state: 'ok', image, phone: got.phone, text: got.text, until: Date.now() + site.every * 60_000 })
       }
@@ -120,6 +125,7 @@ export async function startCode(kind: CodeKind) {
     }
   } catch (e) {
     console.error(e)
+    log(`身份码 ${kind}: ${(e as Error).message}, 停在 ${place(me.web?.url ?? '')}`)
     if (!me.closed) { me.web?.dispose(); me.web = null; me.closed = true; set({ state: 'failed' }) }
   }
 }

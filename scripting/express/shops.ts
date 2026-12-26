@@ -596,8 +596,12 @@ export async function pddPhones(): Promise<{ phone: string; name: string; common
   const other = page?.bindedMobileInfo ?? (list.length ? await pddAsk(cookies, 'apoc/express/detail/find/bind', { scene: '2' }, r => r.success !== false && !r.error_code).catch(() => null) : null)
   return list.map((x: any) => ({ phone: s(x?.mock_mobile), name: s(x?.alias), common: !!x?.commonly_used, shared: !!other?.capp_user_info_list?.length && s(other.mobile_id) === s(x?.mobile_id) })).filter(x => x.phone)
 }
-/** 拼多多的身份码 */
+/** 拼多多的身份码. 和官方页面一样先看绑没绑手机号, 没绑的不出码 */
 export async function pddCode(): Promise<{ code: string; seconds: number; phone?: string } | null> {
+  if (shopState('pdd') === 'ok') {
+    const bind = await pddAsk(cookiesOf('pdd'), 'apoc/binding/mobile/dsd/fast/bind/c/mobile/pre/check', {}, r => 'has_binding_express_mobile' in r)
+    if (bind && !bind.has_binding_express_mobile) throw new ParcelError('net', '拼多多要先绑定收快递的手机号，才有身份码')
+  }
   const r = shopState('pdd') === 'ok' ? (await pddAsk(cookiesOf('pdd'), 'express_trackbox/generate_identification_code', { entry_source: 'APP' }, r => !!s(r?.result?.identification_code)))?.result : null
   return r ? { code: s(r.identification_code), seconds: Math.max(60, (Number(r.expire_mills) || 600_000) / 1000), phone: maskPhone(JSON.stringify(r.mobile_info ?? '')) } : null
 }

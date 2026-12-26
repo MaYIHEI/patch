@@ -3,6 +3,7 @@ import { useEffect, useState } from 'scripting'
 import { getHomePickupsFromStore, refreshWidgetDataCacheFromStore } from './dataStore'
 import { fcAt, fcState, loadBoxes } from './fengchao'
 import { loadUnsent } from './order'
+import { log } from './log'
 import { keepMap, keepShot, mapOf } from './map'
 import { allItems, refreshFollowed } from './parcels'
 import type { Item } from './parcels'
@@ -63,11 +64,13 @@ export const loadNew = () => (now ?? Promise.resolve()).then(() => load(true))
 async function read(force: boolean) {
   const early = () => Storage.set(ASKED, Date.now() - 4 * 60_000)
   early()
+  log(`开始更新${force ? ' (手动)' : ''}`)
   set({ loading: true, errors: {} })
   let listed = false            // 淘宝的包裹读到了. 后面查没发货的和商品图时才要验证的, 别说得像整个账号坏了
   const failed = (from: Source) => (e: unknown) => {
     wrong = Date.now()
     const x = toError(e)
+    log(`更新 ${from}: ${x.kind} ${x.message}`)
     set({ errors: { ...feed.errors, [from]: from === 'taobao' && listed && x.kind === 'verify' ? new ParcelError('verify', '包裹能看，没发货的和商品图要验证后才有', x.url) : x } })
   }
   // 各查各的, 一家出错不影响别家, 查完一家先显示一家

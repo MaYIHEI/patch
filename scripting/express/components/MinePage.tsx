@@ -69,10 +69,17 @@ export function MinePage(props: { onClose: () => void; active: boolean }) {
   const { items, loading, ready } = useFeed(), { cfg, change, again } = useConfig(), [open, setOpen] = useState(false), [avatar, setOwn] = useState(getAvatar)
   useEffect(() => { if (!ready) reread() }, [])
   const named = people(items).filter(p => p.name), n = stations().length, sms = items.filter(x => x.from === 'sms').length
-  /** 打开时先截一张, 截不了就不开. 没有在路上的件时截示例那条 */
+  /** 打开时先截一张, 没有 PRO 就不开. 没有在路上的件时截示例那条. 报 take failed 是有 PRO、苹果地图没给图: 照样打开, 每次更新包裹会再截 */
   async function realMap(on: boolean) {
-    try { await keepShot(mapOf(loadWidgetData().tiles.list) ?? mapOf(sample().tiles.list), on) } catch (e) { console.error(e); return void Dialog.alert({ title: '没打开', message: `真实地图要 Scripting PRO，还要连着网。\n${(e as Error)?.message ?? ''}` }) }
+    let late = false
+    try { await keepShot(mapOf(loadWidgetData().tiles.list) ?? mapOf(sample().tiles.list), on) } catch (e) {
+      console.error(e)
+      const why = (e as Error)?.message ?? ''
+      late = /take failed/.test(why)
+      if (!late) return void Dialog.alert({ title: '没打开', message: `真实地图要 Scripting PRO。\n${why}` })
+    }
     change({ realMap: on })
+    if (late) Dialog.alert({ title: '已打开，地图还没截到', message: '苹果地图这次没给图，和 PRO 没关系。先用原来画的路线，下次更新包裹时会自动再试。开着代理的话，可以关掉后点右上角更新一次。' })
   }
   const inside = <Rectangle fill="rgba(0,0,0,0)" frame={{ width: 0, height: 0 }} navigationDestination={{ isPresented: open, onChanged: (v: boolean) => { setOpen(v); if (!v) setOwn(getAvatar()) }, content: <AccountsPage /> }} />
   return (

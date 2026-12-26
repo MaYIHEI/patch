@@ -1,8 +1,9 @@
 // 提醒、更多设置. 都是一样的开关和选择
 import { Script, useState } from 'scripting'
 import { fcReport } from '../fengchao'
-import { changed } from '../feed'
+import { SOURCES, changed, stateOf, timeOf } from '../feed'
 import { ActionRow, Group, InfoRow, Page, PickerRow, ToggleRow } from '../kit'
+import { logText } from '../log'
 import { orderReport } from '../order'
 import { HOUR_OPTIONS, remindBlocked } from '../remind'
 import { sfReport } from '../sf'
@@ -54,8 +55,23 @@ export function MorePage() {
     again()
     changed()
   }
+  const all = () => [
+    `快递取件 ${Script.metadata.version}\n${new Date().toLocaleString()}\n${Device.systemName} ${Device.systemVersion}, ${Device.hardwareModel}, Scripting ${Device.appVersion} (${Device.appBuildNumber})`,
+    `真实地图 ${cfg.realMap ? '开' : '关'}, 小组件 ${cfg.every} 小时更新一次`,
+    SOURCES.map(id => [id, stateOf(id), timeOf(id)] as const).filter(x => x[1] !== 'none').map(([id, state, t]) => `${id} ${state === 'ok' ? '已登录' : '要重新登录'}, 上次查到 ${t ? new Date(t).toLocaleString() : '没有'}`).join('\n') || '还没登录任何平台',
+    loginState() === 'none' ? '' : report(), shopReport(), orderReport(), sfReport(), fcReport(), `【经过】\n${logText()}`,
+  ].filter(Boolean).join('\n\n')
+  async function exportReport() {
+    const name = '快递取件排查.txt', path = `${FileManager.temporaryDirectory}/${name}`, text = all()
+    try {
+      // 没给这个脚本文件权限时写不了, 改成系统的「存储到文件」, 那个不用权限
+      const wrote = await FileManager.writeAsString(path, text).then(() => true, () => false)
+      if (wrote) await ShareSheet.present([path])
+      else await DocumentPicker.exportFiles({ files: [{ data: Data.fromRawString(text, 'utf-8')!, name }] })
+    } catch (e) { Dialog.alert({ title: '没导出来', message: `先用「复制排查信息」。\n${(e as Error).message}` }) }
+  }
   async function copyReport() {
-    await Pasteboard.setString([`快递取件 ${Script.metadata.version}`, loginState() === 'none' ? '' : report(), shopReport(), orderReport(), sfReport(), fcReport()].filter(Boolean).join('\n\n'))
+    await Pasteboard.setString(all())
     HapticFeedback.notificationSuccess()
     setCopied(true)
   }
@@ -65,7 +81,8 @@ export function MorePage() {
         <ToggleRow icon="clock.arrow.circlepath" title="提前清理" value={cfg.autoCleanupPicked} onChanged={v => { change({ autoCleanupPicked: v }) }} />
         {cfg.autoCleanupPicked ? <PickerRow icon="calendar" title="保留" value={cfg.cleanupDays} options={CLEANUP_DAY_OPTIONS.map(n => [n, `${n} 天`] as [number, string])} onChanged={n => { change({ cleanupDays: n }) }} /> : null}
       </Group>
-      <Group title="出问题时" note="查不到或显示不对时发给作者。只有字段名和状态，没有单号、姓名、电话和地址。">
+      <Group title="出问题时" note="先把出问题的那一步再做一遍，马上回来导出，发给作者。里面有机型、版本、登录状态和最近的经过，没有单号、姓名、电话、地址和登录信息。">
+        <ActionRow icon="square.and.arrow.up" title="导出排查文件" action={() => { exportReport() }} />
         <ActionRow icon={copied ? 'checkmark' : 'doc.on.doc'} title={copied ? '已复制' : '复制排查信息'} action={() => { copyReport() }} />
         <InfoRow icon="info.circle" title="版本" value={Script.metadata.version} />
       </Group>

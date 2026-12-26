@@ -3,6 +3,7 @@
 // - 拼多多: 登录后官方服务器会把数据直接写在网页里, 当普通文件取一次就有. 接口要不到时同样退回
 // - 不算签名, 不解验证
 import { fetch } from 'scripting'
+import { log } from './log'
 import { ParcelError, UA } from './taobao'
 
 export type Cookies = { name: string; value: string; domain: string }[]
@@ -22,16 +23,17 @@ const gens: Record<string, number> = {}             // 登录变了, 旧的结�
 /** 只清这一家的, 别家的停顿还算 */
 export const forgetDirect = (id: string) => { gens[id] = (gens[id] ?? 0) + 1; AppStorage.set(REFUSED_KEY, Object.fromEntries(Object.entries(refused()).filter(([k]) => !k.startsWith(`${id}:`)))) }
 async function ask(key: string, work: () => Promise<{ data: any; why: string; no?: boolean; mark?: string }>): Promise<any> {
-  if (Date.now() - (refused()[key] ?? 0) < REST) { said[key] ??= '十分钟内被拒过, 这次没问'; return null }
+  if (Date.now() - (refused()[key] ?? 0) < REST) { said[key] ??= '十分钟内被拒过, 这次没问'; log(`${key}: 十分钟内被拒过, 没问`); return null }
   const id = key.split(':')[0], from = gens[id], gap = asked[key] ? `${Math.round((Date.now() - asked[key]) / 1000)}秒后` : ''
   asked[key] = Date.now()
   try {
     const { data, why, no, mark = '' } = await work()
     said[key] = data ? '有' : why
+    log(`${key}: ${said[key]}`)
     tally[key] = ((tally[key] ?? '') + ' ' + gap + mark + (data ? '成' : '拒')).slice(-120)
     if (no && gens[id] === from) AppStorage.set(REFUSED_KEY, { ...refused(), [key]: Date.now() })
     return data
-  } catch (e) { said[key] = `没连上: ${(e as Error).message}`; throw new ParcelError('net', '没连上网络，稍后再试') }          // 没网时开网页也没用
+  } catch (e) { said[key] = `没连上: ${(e as Error).message}`; log(`${key}: ${said[key]}`); throw new ParcelError('net', '没连上网络，稍后再试') }          // 没网时开网页也没用
 }
 
 // ── 京东 ────────────────────────────────────────────────

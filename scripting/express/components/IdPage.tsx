@@ -1,5 +1,5 @@
 // 身份码: 一张票一样的卡, 条码和二维码在白底上, 点条码横过来放大. 没登录或读不到时才打开官方页面
-import { Button, HStack, Image, Navigation, NavigationStack, ProgressView, QRImage, Rectangle, Spacer, Text, TimerIntervalLabel, UnevenRoundedRectangle, VStack, ZStack, useEffect, useState } from 'scripting'
+import { Button, HStack, Image, Navigation, NavigationLink, NavigationStack, ProgressView, QRImage, Rectangle, Spacer, Text, TimerIntervalLabel, UnevenRoundedRectangle, VStack, ZStack, useEffect, useState } from 'scripting'
 import { BRANDS } from '../accounts'
 import { code128 } from '../code128'
 import { FONT, MOTION, RADIUS } from '../design'
@@ -98,6 +98,7 @@ export function IdPage(props: { onClose: () => void; active: boolean }) {
             ] : x.state === 'loading' ? [<ProgressView key="p" tint="gray" />, <VStack key="t">{say('正在出码…')}</VStack>]
               : x.state === 'login' ? [<Image key="i" systemName="barcode" font={54} foregroundStyle="gray" />, <VStack key="t">{say(`登录${kind === 'cainiao' ? '淘宝' : site.name}后，这里直接显示条码`)}</VStack>, <VStack key="b">{button('登录', () => { official() })}</VStack>]
                 : [<Image key="i" systemName="exclamationmark.triangle" font={44} foregroundStyle="gray" />, <VStack key="t">{say(x.why ? `${x.why}。` : '没读到条码，先再试一次。还是没有的话，可能要在官方页面里开通或验证。')}</VStack>, <VStack key="b" spacing={14}>{button('再试一次', again)}
+                  {kind === 'pdd' && /绑定/.test(x.why ?? '') ? <NavigationLink destination={<PddPhonesPage />} buttonStyle="plain"><Text font={FONT.text} foregroundStyle={ACCENT}>去绑定</Text></NavigationLink> : null}
                   {!x.why || /开通|验证/.test(x.why) ? <Button buttonStyle="plain" action={() => { official() }}><Text font={FONT.text} foregroundStyle={ACCENT}>去开通或验证</Text></Button> : null}</VStack>]}
           </VStack>
         </VStack>

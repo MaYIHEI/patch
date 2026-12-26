@@ -29,7 +29,7 @@ export function saveConfig(next: Partial<Config>) {
 export async function resetConfig() {
   Storage.remove(CONFIG_KEY)
   Storage.remove(INTENT_DATA_KEY)
-  for (const key of ["express.stations", "express.people", "express.log", "express.seen", "express.live.seen", "express.codes", LOOK_KEY, DEFAULTS_KEY, PHOTO_KEY, "express.map.shot", "express.map.shot.light", "express.map.shot.dark"]) Storage.remove(key)
+  for (const key of ["express.stations", "express.people", "express.log", "express.events", "express.seen", "express.live.seen", "express.codes", LOOK_KEY, DEFAULTS_KEY, PHOTO_KEY, "express.map.shot", "express.map.shot.light", "express.map.shot.dark"]) Storage.remove(key)
   resetMarks()
   await resetBusinessDataStore()
 }

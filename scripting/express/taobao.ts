@@ -3,6 +3,7 @@
 // - 登录信息只存 Keychain, 只发给 *.taobao.com
 // - 碰到安全验证就停下, 由用户在官方页面里自己完成, 不重试也不绕过
 import { fetch } from 'scripting'
+import { log, place } from './log'
 
 const HOST = 'https://h5api.m.taobao.com'
 const APP_KEY = '12574478'
@@ -124,8 +125,9 @@ async function mtop(jar: Jar, api: string, data: Record<string, unknown>, v = '1
       jsv: '2.7.4', appKey: APP_KEY, t, sign: md5(`${token}&${t}&${APP_KEY}&${body}`), api, v, type: 'originaljson', dataType: 'json', ...page?.query, data: body,
     })}`, { referer: page?.referer ?? 'https://h5.m.taobao.com/' })
     let j: any
-    try { j = JSON.parse(text) } catch { throw new ParcelError('net', '菜鸟返回的内容看不懂，稍后再试') }
+    try { j = JSON.parse(text) } catch { log(`淘宝 ${api}: 不是数据, ${text.length} 字`); throw new ParcelError('net', '菜鸟返回的内容看不懂，稍后再试') }
     ret = String(j.ret?.[0] ?? '')
+    log(`淘宝 ${api}: ${ret.startsWith('SUCCESS') ? '有' : ret || '没说原因'}${typeof j.data?.url === 'string' ? `, 要去 ${place(j.data.url)}` : ''}`)
     if (ret.startsWith('SUCCESS')) return j.data ?? {}
     const url = typeof j.data?.url === 'string' && isTaobao(j.data.url) ? j.data.url : undefined
     if (/USER_VALIDATE|RGV587|punish/i.test(ret + (url ?? ''))) throw new ParcelError('verify', '淘宝要求做一次安全验证', url ?? ORDERS_URL)
@@ -138,7 +140,7 @@ async function mtop(jar: Jar, api: string, data: Record<string, unknown>, v = '1
 
 /** 用已存的登录信息调用, 顺手存下新令牌, 过期就记下来 */
 export async function call(api: string, data: Record<string, unknown>, v?: string, page?: Page) {
-  if (stop && Date.now() - stop.t < 60_000) throw stop.e
+  if (stop && Date.now() - stop.t < 60_000) { log(`淘宝 ${api}: 一分钟内被拦过, 没问`); throw stop.e }
   const now = current(), jar = { ...now.jar }, before = JSON.stringify(jar)
   try {
     const r = await mtop(jar, api, data, v, page)
@@ -146,6 +148,7 @@ export async function call(api: string, data: Record<string, unknown>, v?: strin
     if (current() === now && JSON.stringify(jar) !== before) save({ ...now, jar })
     return r
   } catch (e) {
+    if (!(e instanceof ParcelError)) log(`淘宝 ${api}: 没连上, ${(e as Error).message}`)
     if (e instanceof ParcelError && (e.kind === 'verify' || e.kind === 'busy')) stop = { e, t: Date.now() }
     if (e instanceof ParcelError && e.kind === 'login' && current() === now && now.state === 'ok') save({ ...now, state: 'expired' })
     throw e
@@ -337,7 +340,11 @@ export async function identityCode(from: 'taobao' | 'cainiao'): Promise<IdInfo> 
   const phone = myPhone()
   const r = from === 'taobao' ? await call('mtop.cainiao.pickup.identity.getIdentityMessage', {}) : await call('mtop.cainiao.nbpickup.identitycode.get', { appName: 'GUOGUO', verifyVersion: 'V2' })
   const x = inner(r, 'identityCode'), code = str(x, 'identityCode')
-  if (!code) throw new ParcelError('net', '平台没给身份码，可能还没开通')
+  if (!code) {
+    const parts = [r, r?.model, r?.data, r?.result].filter(o => o && typeof o === 'object')
+    log(`身份码 ${from}: 没有码, 字段 ${parts.map(o => Object.keys(o).join(' ')).join(' | ')}, ${parts.map(o => `${str(o, 'errorCode', 'errCode', 'code')} ${str(o, 'errorMsg', 'errorMessage', 'message', 'msg')}`).join(' ')}`)
+    throw new ParcelError('net', '平台没给身份码，可能还没开通')
+  }
   const text = str(x.msgInfo, 'content')
   return {
     code, seconds: from === 'taobao' ? 180 : Math.max(60, Number(str(x, 'expireTime')) || 600), phone: await phone,

@@ -1,7 +1,8 @@
 // 顺丰: 官网「运单查询」里我收的件. 和网页用同一个接口, 不用签名, 带登录 Cookie 就行
 // - 用户在顺丰官方页面里登录, 滑块和验证码都自己完成
 // - 登录 Cookie 只存 Keychain, 只发给 www.sf-express.com
-import { fetch } from 'scripting'
+import { Script, fetch } from 'scripting'
+import { log, place } from './log'
 import { cityIn, cityNamed, locate } from './route'
 import { groupBy, pickCode, stationIn } from './shops'
 import { ParcelError, UA, loadTrace, stamp, telIn } from './taobao'
@@ -13,7 +14,7 @@ const KEY = 'express.sf'              // Keychain 存登录, Storage 存运单
 const TTL = 10 * 60_000
 const AppStorage = Storage as unknown as { get<T>(k: string): T | null; set(k: string, v: unknown): void; remove(k: string): void }
 type Jar = Record<string, string>
-type Login = { jar: Jar; state: 'ok' | 'expired' }
+type Login = { jar: Jar; state: 'ok' | 'expired'; since?: number; till?: number; tried?: number }          // 哪天登录的、自动登录的凭证哪天到期, 排查用; 上次去官网续的时间
 type Bills = { t: number; items: Parcel[]; shape: string }
 
 const readLogin = (): Login | null => { const raw = Keychain.get(KEY); return raw ? JSON.parse(raw) as Login : null }
@@ -22,16 +23,25 @@ export const sfState = () => readLogin()?.state ?? 'none'
 let gen = 0          // 换了账号, 旧的结果不再存
 export function sfLogout() { gen++; men.clear(); raws.clear(); Keychain.remove(KEY); AppStorage.remove(KEY) }
 
-/** 顺丰续的 Cookie 直接收进 jar */
+const tillOf = (all: { name: string; expiresDate?: Date | null }[]) => { const end = all.find(c => c.name === KEEP)?.expiresDate; return end ? new Date(end).getTime() : undefined }
+/** 顺丰续的 Cookie 直接收进 jar. 接口自己也会用自动登录的凭证, 用一次可能就换一个, 换了马上存, 小组件随时会被系统停掉 */
 async function call(jar: Jar, path: string, body?: unknown, query = ''): Promise<any> {
+  const kept = jar[KEEP]
   const res = await fetch(`${API}/${path}?lang=sc&region=cn&translate=sc${query}`, {
     method: body ? 'POST' : 'GET', timeout: 20,
     headers: { 'User-Agent': UA, Referer: `${SITE}/chn/sc/waybill/list`, Cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; '), ...(body ? { 'Content-Type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   } as any)
   for (const c of res.cookies) if (c.value) jar[c.name] = c.value
+    else if (c.name === KEEP) log('顺丰: 自动登录的凭证被收回了')
+  if (jar[KEEP] !== kept) {
+    log('顺丰: 自动登录的凭证换新了')
+    const now = readLogin()
+    if (kept && now?.jar[KEEP] === kept) saveLogin({ ...now, jar: { ...now.jar, ...jar }, till: tillOf(res.cookies) })
+  }
   let r: any
   try { r = JSON.parse(await res.text()) } catch { throw new ParcelError('net', '顺丰返回的内容看不懂，稍后再试') }
+  log(`顺丰 ${path.replace(/SF[\w,]+/gi, '*')}: ${r.code === 0 ? '有' : `${r.code} ${r.message ?? ''}`}`)
   if (r.code === 121) throw new ParcelError('login', '顺丰登录已过期，请重新登录')
   if (r.code !== 0 || !r.result) throw new ParcelError('net', `顺丰没返回结果：${r.message || r.code}`)
   return r.result
@@ -99,24 +109,28 @@ async function read(jar: Jar): Promise<Bills> {
 }
 
 // ── 登录和更新 ──────────────────────────────────────────
+const ours = (domain: string) => /^\.?(www\.)?sf-express\.com$/i.test(domain)
 const officialPage = () => {
-  const web = new WebViewController({ ephemeral: true, settings: { customUserAgent: UA } } as any)
+  const web = new WebViewController({ ephemeral: true, settings: { customUserAgent: UA, inactiveSchedulingPolicy: 'none' } } as any)          // 不显示时也要继续跑
   web.shouldAllowRequest = async r => /^(https?|about|data|blob):/i.test(r.url)
   return web
 }
 /** 用户在官方页面里登录, show 关掉才返回. 真能查到运单才算登录成功 */
 export async function openSf(show: (web: WebViewController) => Promise<void>) {
   const web = officialPage()
-  let jar: Jar
+  let jar: Jar, till: number | undefined
   try {
     web.loadURL(`${SITE}/mobile/cn/sc/login`)
     await show(web)
-    jar = Object.fromEntries((await web.getAllCookies()).filter(c => c.value && /^\.?(www\.)?sf-express\.com$/i.test(c.domain)).map(c => [c.name, c.value]))
+    const all = (await web.getAllCookies()).filter(c => c.value && ours(c.domain))
+    jar = Object.fromEntries(all.map(c => [c.name, c.value]))
+    till = tillOf(all)
   } finally { web.dispose() }
   let bills: Bills
   try { bills = await read(jar) } catch (e) { throw e instanceof ParcelError && e.kind === 'login' ? new ParcelError('login', '还没登录成功，再试一次') : e }
   gen++
-  saveLogin({ jar, state: 'ok' })
+  saveLogin({ jar, state: 'ok', since: Date.now(), till })
+  log(`顺丰: 登录好了, 自动登录的凭证${jar[KEEP] ? '有' : '没有'}`)
   AppStorage.set(KEY, bills)
 }
 
@@ -124,26 +138,67 @@ export const sfAt = () => AppStorage.get<Bills>(KEY)?.t ?? 0
 export const sfParcels = () => AppStorage.get<Bills>(KEY)?.items ?? []
 /** 顺丰自己会更新的单号, 别家不用再问. 登录过期了就都不算, 存着的已经旧了 */
 export const sfCovers = () => new Set(sfState() === 'ok' ? sfParcels().map(x => x.no) : [])
+const keptNote = () => { const x = readLogin(); return x ? `登录: ${x.since ? `${Math.floor((Date.now() - x.since) / 86400_000)} 天前` : '3.7.6 之前'}, 自动登录的凭证${x.jar[KEEP] ? `有${x.till ? `, 到 ${new Date(x.till).toLocaleString('zh-CN')} 为止` : ''}` : '没有'}` : '' }
 let seen = ''              // 排查用: 上次打开的那件认出了几个城市
-export const sfReport = () => sfState() === 'none' ? '' : ['【顺丰】', AppStorage.get<Bills>(KEY)?.shape ?? '还没有查到过', seen, mapNote && `官方地图: ${mapNote}`, manShape && `派件员: ${manShape}`].filter(Boolean).join('\n')
+export const sfReport = () => sfState() === 'none' ? '' : ['【顺丰】', keptNote(), AppStorage.get<Bills>(KEY)?.shape ?? '还没有查到过', seen, mapNote && `官方地图: ${mapNote}`, manShape && `派件员: ${manShape}`].filter(Boolean).join('\n')
 
-/** 用存着的登录办事. 过期了记下来, 续了 Cookie 就存回去 */
-async function withLogin<T>(work: (jar: Jar) => Promise<T>): Promise<T> {
+const seed = async (web: WebViewController, jar: Jar) => { for (const [name, value] of Object.entries(jar)) await web.setCookie({ name, value, domain: 'www.sf-express.com', path: '/', isSecure: true, isHTTPOnly: false, isSessionOnly: true }) }
+/** 官网登录时发的「下次自动登录」凭证. 登录过期后, 官网的页面一打开就自己拿它换新的 */
+const KEEP = 'remember-me'
+let renewing: Promise<boolean> | null = null
+/** 在后台打开官网让它自己续, 十分钟最多一次, 重开脚本也算. 小组件里开不了网页, 等打开软件时再续 */
+const renew = () => renewing ??= comeBack().catch(e => { log(`顺丰续登: ${(e as Error).message}`); return false }).finally(() => { renewing = null })
+async function comeBack(): Promise<boolean> {
+  const login = readLogin()
+  if (!login?.jar[KEEP] || !/^(index|home_screen)$/.test(Script.env ?? '') || Date.now() - (login.tried ?? 0) < 10 * 60_000) return false
+  login.tried = Date.now()
+  saveLogin(login)
+  const web = officialPage(), { loginUser, ...old } = login.jar          // 官网续好了会重新写 loginUser, 先不带旧的
+  try {
+    await seed(web, old)
+    web.loadURL(`${SITE}/chn/sc/user-center`)
+    for (let i = 0; i < 50; i++) {
+      await new Promise<void>(ok => { setTimeout(ok, 300) })
+      const all = (await web.getAllCookies()).filter(c => c.value && ours(c.domain)), now: Jar = Object.fromEntries(all.map(c => [c.name, c.value]))
+      if (!now.loginUser && (now[KEEP] || !all.length)) continue          // 一个都没读到的不算官网删的
+      if (JSON.stringify(readLogin()?.jar) !== JSON.stringify(login.jar)) return sfState() === 'ok'          // 途中退出或换了账号
+      if (!now.loginUser) {          // 试过不行, 官网会删掉凭证. 我们也不留, 不再拿它去试
+        log(`顺丰续登: 官网不认这个凭证, ${((i + 1) * 0.3).toFixed(1)} 秒`)
+        const { [KEEP]: _, ...rest } = login.jar
+        saveLogin({ ...login, jar: rest, state: 'expired' })
+        return false
+      }
+      saveLogin({ ...login, jar: { ...old, ...now }, state: 'ok', till: tillOf(all) })
+      log('顺丰续登: 成功')
+      return true
+    }
+    log(`顺丰续登: 等了 15 秒官网没动静, 停在 ${web.url ? place(web.url) : '没有网页'}`)
+    return false
+  } finally { web.dispose() }
+}
+
+/** 用存着的登录办事. 过期了先续, 续不上才记下来; 续了 Cookie 就存回去 */
+async function withLogin<T>(work: (jar: Jar) => Promise<T>, again = false): Promise<T> {
   const login = readLogin()
   if (login?.state !== 'ok') throw new ParcelError('login', '顺丰登录已过期，请重新登录')
   const jar = { ...login.jar }, was = JSON.stringify(login.jar), same = () => sfState() === 'ok' && JSON.stringify(readLogin()?.jar) === was          // 查的途中可能退出或换了账号
   try {
     const out = await work(jar)
-    if (same()) saveLogin({ jar, state: 'ok' })
+    if (same()) saveLogin({ ...login, jar, state: 'ok' })
     return out
   } catch (e) {
-    if (e instanceof ParcelError && e.kind === 'login' && same()) saveLogin({ ...login, state: 'expired' })
+    if (e instanceof ParcelError && e.kind === 'login') {
+      // 同时在查的另一个可能已经续好了
+      if (!again && (same() ? await renew() : sfState() === 'ok')) return withLogin(work, true)
+      if (same()) saveLogin({ ...readLogin()!, state: 'expired' })
+    }
     throw e
   }
 }
 
 export async function loadBills(force = false): Promise<void> {
   const old = AppStorage.get<Bills>(KEY)
+  if (sfState() === 'expired') await renew()          // 小组件里过期的, 打开软件时续
   if (sfState() !== 'ok' || (old && Date.now() - old.t < (force ? 60_000 : TTL))) return
   const from = gen, bills = await withLogin(read)
   if (gen === from && sfState() === 'ok') AppStorage.set(KEY, bills)          // 小组件查到一半时, 软件里可能退出了
@@ -225,7 +280,7 @@ export async function sfTrack(no: string, done: boolean, force = false): Promise
     const time = Math.floor(new Date(stamp(routes[routes.length - 1].scanDateTime).replace(/-/g, '/')).getTime() / 1000)
     const web = officialPage()
     try {
-      for (const [name, value] of Object.entries(jar)) await web.setCookie({ name, value, domain: 'www.sf-express.com', path: '/', isSecure: true, isHTTPOnly: false, isSessionOnly: true })
+      await seed(web, jar)
       web.loadURL(`${SITE}/chn/sc/waybill/list`)
       let text = ''
       for (let i = 0; i < 60 && !text; i++) { await new Promise<void>(ok => { setTimeout(ok, 300) }); text = s(await web.evaluateJavaScript<any>(askMap(no, zones, time, end && { latitude: end.latitude, longitude: end.longitude })).catch(() => '')) }

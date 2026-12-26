@@ -1,7 +1,8 @@
 // 打开各平台的官方页面. 手机号、密码、验证码都由用户在那里填, 这里只收登录后的 Cookie
 import { Button, HStack, Navigation, Spacer, Text, VStack, WebView } from 'scripting'
+import { log, trail } from '../log'
 import { openSf } from '../sf'
-import { openShop } from '../shops'
+import { SHOPS, openShop } from '../shops'
 import type { ShopId } from '../shops'
 import { LOGIN_URL, UA, acceptLogin, keepCookies, loginJar, loginState } from '../taobao'
 
@@ -22,6 +23,14 @@ function SitePage(props: { web: WebViewController; title: string }) {
   )
 }
 
+/** 显示官方页面, 关掉才返回. 跳去了哪里记下来, 排查用 */
+async function showSite(web: WebViewController, title: string, name: string) {
+  const way = trail(`${name}官方页`), allow = web.shouldAllowRequest!
+  web.shouldAllowRequest = async r => { way.go(r.url); return allow(r) }
+  await Navigation.present({ element: <SitePage web={web} title={title} /> })
+  way.end(web.url)
+}
+
 /** 打开淘宝官方页面, 关掉后把 Cookie 拿回来. 用隔离的网页, Cookie 不留在公共的网页存储里 */
 async function openOfficial(url: string, title: string, seed: Record<string, string>): Promise<Record<string, string>> {
   const web = new WebViewController({ ephemeral: true, settings: { customUserAgent: UA } })
@@ -32,9 +41,10 @@ async function openOfficial(url: string, title: string, seed: Record<string, str
       await web.setCookie({ name, value, domain: '.taobao.com', path: '/', isSecure: true, isHTTPOnly: false, isSessionOnly: true })
     }
     web.loadURL(url)
-    await Navigation.present({ element: <SitePage web={web} title={title} /> })
+    await showSite(web, title, '淘宝')
     const jar: Record<string, string> = {}
     for (const c of await web.getCookies(GATEWAY)) if (c.value) jar[c.name] = c.value
+    log(`淘宝官方页 登录信息: ${['unb', 'cookie2', '_m_h5_tk'].map(k => `${k} ${jar[k] ? '有' : '没有'}`).join(', ')}`)
     return jar
   } finally {
     web.dispose()
@@ -52,7 +62,7 @@ export async function openTaobao(url: string, title: string) {
 }
 
 /** 打开平台的官方页面, 用户点「完成」才返回 */
-export const openInPage = (id: ShopId, title: string, url?: string) => openShop(id, async web => { await Navigation.present({ element: <SitePage web={web} title={title} /> }) }, url)
+export const openInPage = (id: ShopId, title: string, url?: string) => openShop(id, web => showSite(web, title, SHOPS[id].name), url)
 /** 去这一家的官方页面做安全验证 */
 export const verifyOf = (id: ShopId | 'taobao', url?: string) => id === 'taobao' ? verifyInPage(url!) : openInPage(id, '看到订单后点右上角')
-export const openSfInPage = () => openSf(async web => { await Navigation.present({ element: <SitePage web={web} title="登录后点右上角" /> }) })
+export const openSfInPage = () => openSf(web => showSite(web, '登录后点右上角', '顺丰'))

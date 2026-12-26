@@ -2,6 +2,7 @@
 import type { MapRegion } from 'scripting'
 import type { Point } from './taobao'
 import type { Tile } from './tiles'
+import { log } from './log'
 import { locate } from './route'
 import { settings } from './remind'
 import type { Spot } from './route'
@@ -54,7 +55,9 @@ export async function keepShot(map: Route | null, on = settings().realMap): Prom
   if (!on) { for (const k of [SHOT, `${SHOT}.light`, `${SHOT}.dark`]) Storage.remove(k); return false }
   if (!map || Storage.get<{ key: string }>(SHOT)?.key === map.key) return false
   const all = map.end ? [...map.path, map.end] : map.path, region = regionOf(all), size = { width: SHOT_W, height: SHOT_H }
-  const [light, dark] = await Promise.all((['light', 'dark'] as const).map(appearance => MapSnapshotter.take({ region, size, scale: 2, appearance, mapStyle: { style: 'standard', pointsOfInterest: 'excludingAll' } })))
+  const span = `${region.span.latitudeDelta.toFixed(2)}×${region.span.longitudeDelta.toFixed(2)}`
+  const [light, dark] = await Promise.all((['light', 'dark'] as const).map(appearance => MapSnapshotter.take({ region, size, scale: 2, appearance, mapStyle: { style: 'standard', pointsOfInterest: 'excludingAll' } }))).catch(e => { log(`真实地图 范围 ${span}: ${(e as Error).message}`); throw e })
+  log(`真实地图 范围 ${span}: 截到了`)
   const a = light.image.toJPEGData(0.85), b = dark.image.toJPEGData(0.85)
   if (!a || !b) throw new Error('地图没截下来')
   Storage.setData(`${SHOT}.light`, a); Storage.setData(`${SHOT}.dark`, b)
