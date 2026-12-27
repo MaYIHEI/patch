@@ -11,6 +11,7 @@ export type Ask = { url: string; body: Record<string, unknown>; form?: boolean; 
 type Store = {
   name: string
   orders: string
+  enter?: string          // 登录从这里进, 没有就从订单页
   site: RegExp             // 只收、只放回这些域名的 Cookie
   sso: RegExp              // 账号中心. 商城的登录过几天就到期, 官方网页靠它自动续上. 只放回网页, 不发给接口
   cookie?: string          // 登录后才有的 Cookie. 没有写的, 看到订单才算登录
@@ -89,6 +90,8 @@ export const STORES: Record<StoreId, Store> = {
     },
   },
   hw: {
+    // 商城自己的入口要的是低权限登录, 账号中心不留登录, 几小时后续不上. 同一个官方登录页, 不要那两项就是普通登录
+    enter: `https://oauth-login.cloud.huawei.com/oauth2/v3/authorize?response_type=code&access_type=offline&client_id=10049053&req_client_type=26&login_channel=26000002&redirect_uri=${encodeURIComponent('https://m.vmall.com/account/atlogin?url=https%3A%2F%2Fm.vmall.com%2Fmember%2Forder')}&scope=openid+https%3A%2F%2Fwww.huawei.com%2Fauth%2Faccount%2Fbase.profile+https%3A%2F%2Fwww.huawei.com%2Fauth%2Faccount%2Faccountlist`,
     name: '华为商城', orders: 'https://m.vmall.com/member/order', site: /(^|\.)vmall\.com$/i, sso: /(^|\.)huawei\.com$/i, login: /\/\/[\w.-]*\.huawei\.com/i,
     direct: { list: n => ({ url: 'https://openapi.vmall.com/mcp/order/queryOrderListNoneCar', body: { pageNo: n, pageSize: 10, live: 1, queryHis: false, optionalDataForEopRtn: ['shopBaseInfo'], optionalDataList: ['skuCodeTopicDTO'], sortType: 'DESC', fromRN: true, portal: 2, country: 'CN', lang: 'zh_CN' } }),
       one: id => ({ url: 'https://openapi.vmall.com/mcp/v2/order/queryOrderDetail', body: { orderCode: id, live: 0, optionalDataList: ['orderDetail', 'orderContactList', 'orderDelivery', 'orderShipmentList', 'orderLogisticsList', 'orderLogList', 'orderServiceLog'], optionalDataForEopRtn: ['orderShipmentPackages', 'unShipProductInfoList', 'fromRN', 'shippingTimeMsg', 'storeFlashSendLogistics'], portal: 2, country: 'CN', lang: 'zh_CN' } }) },

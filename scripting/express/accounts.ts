@@ -17,7 +17,7 @@ export const BRANDS: Record<Source, Brand> = {
   mi: { icon: 'mi', name: '小米商城', hue: '#FF6900', has: '官方商城的订单' },
   hw: { icon: 'hw', name: '华为商城', hue: '#CF0A2C', has: '官方商城的订单' },
 }
-export const SOON = [{ icon: 'dewu', name: '得物' }, { icon: 'vip', name: '唯品会' }, { icon: 'ks', name: '快手' }]
+export const SOON = [{ icon: 'dewu', name: '得物' }, { icon: 'vip', name: '唯品会' }, { icon: 'ks', name: '快手' }, { icon: 'ems', name: 'EMS' }]
 
 /** 各家的 App 图标, 在 icons 文件夹里 */
 export const iconOf = (icon: string) => `${Script.directory}/icons/${icon}.jpg`

@@ -32,6 +32,7 @@ export const Fit = (props: { children?: any }) => <VStack frame={{ maxWidth: 'in
 type PageScroll = { more: any; onPhase: (next: string) => void; reader: (to: (id: string) => void) => void }
 /** 页面: 淡色底 + 可滚动内容. behind 放只管跳转的东西, over 盖在内容上面, float 固定在顶上、内容从它下面滑过, scroll 是要跟着滚动变的页用的 */
 // 注意: 自定义组件上的 padding、toolbar、frame 这类属性名, Scripting 会再当修饰符应用一次, 这里的属性都避开这些名字
+const FLOAT = 50          // 列表只给 float 留空位. 横滑的条放进 safeAreaInset 里, iOS 会多往下挪一个顶栏
 export function Page(props: { title: string; hue?: string; bar?: any; reload?: () => Promise<void>; find?: { value: string; onChanged: (v: string) => void; prompt: string }; onClose?: () => void; behind?: any; over?: any; float?: any; scroll?: PageScroll; children?: any }) {
   // 底栏的三页没有返回键, 左上角放一个关闭
   const bar = props.onClose ? { ...props.bar, topBarLeading: <Button title="关闭" systemImage="xmark" action={props.onClose} /> } : props.bar
@@ -43,12 +44,13 @@ export function Page(props: { title: string; hue?: string; bar?: any; reload?: (
         scrollIndicator="hidden"
         onScrollPhaseChange={(_, now) => { if (now === 'interacting') shut(); props.scroll?.onPhase(now) }}
         {...props.scroll?.more}
-        {...(props.float ? { safeAreaInset: { top: { spacing: 0, content: props.float } } } : {})}
+        {...(props.float !== undefined ? { safeAreaInset: { top: { spacing: 0, content: <VStack frame={{ height: props.float ? FLOAT : 0 }} /> } } } : {})}
         {...(props.reload ? { refreshable: props.reload } : {})}
         {...(props.find ? { searchable: { ...props.find, placement: 'navigationBarDrawerAlwaysDisplay' }, scrollDismissesKeyboard: 'immediately' } as any : {})}
       >
         <Fit key="top"><VStack alignment="leading" spacing={GAP} padding={{ horizontal: SIDE, top: GAP_TOP, bottom: 30 }}>{props.children}</VStack></Fit>
       </ScrollView> }}</ScrollViewReader>
+      {props.float ? <VStack spacing={0}><VStack frame={{ height: FLOAT }}>{props.float}</VStack><Spacer minLength={0} /></VStack> : null}
       {props.over ?? null}
     </ZStack>
   )

@@ -4,7 +4,7 @@
 // - 网页要登录或验证时就停下, 由用户在官方页面里自己完成
 import { fetch } from 'scripting'
 import { cookieFor, directReport, forgetDirect, jdDetail, jdMap, jdPack, jdPage, jdTrack, pddAsk, pddFresh, pddPage } from './direct'
-import { log } from './log'
+import { log, place } from './log'
 import { ownKey } from './parcels'
 import { JD_LOGO, forgetMen, kdPhoto, kdList, kdMan, kdManReport, kdMap, kdSigns, kdSteps } from './jdexpress'
 import { ParcelError, UA, STEPS_KEY, UNSENT, cachedParcels, isNo, loadTrace, maskPhone, stamp, telIn, webImage } from './taobao'
@@ -13,7 +13,7 @@ import type { Ask, StoreId } from './stores'
 import type { More, Pack, Parcel, Point, SpotInfo, Step, Trace, Track } from './taobao'
 
 export type ShopId = 'jd' | 'pdd' | StoreId
-export const SHOPS: Record<ShopId, { name: string; orders: string; site: RegExp; sso?: RegExp; cookie?: string; login: RegExp; read: (order: any) => Parcel | null }> = {
+export const SHOPS: Record<ShopId, { name: string; orders: string; enter?: string; site: RegExp; sso?: RegExp; cookie?: string; login: RegExp; read: (order: any) => Parcel | null }> = {
   jd: { name: '京东', orders: 'https://trade.m.jd.com/order/orderlist_jdm.shtml?orderType=all&source=m_outer_jx_order', site: /(^|\.)jd\.com$/i, cookie: 'pt_key', login: /\/\/(plogin|passport)\.|nopassword/i, read: fromJd },
   pdd: { name: '拼多多', orders: 'https://mobile.yangkeduo.com/orders.html', site: /(^|\.)(yangkeduo|pinduoduo)\.com$/i, cookie: 'PDDAccessToken', login: /\/login|passport/i, read: fromPdd },
   ...STORES,
@@ -229,7 +229,7 @@ const parsedText = (v: any) => { try { return JSON.parse(String(v || 'null')) } 
 /** 让用户在官方页面里登录或验证. show 负责把网页显示出来, 关掉才返回 */
 export async function openShop(id: ShopId, show: (web: WebViewController) => Promise<void>, url?: string) {
   await visit(id, async (web, caught, extra) => {
-    web.loadURL(url ?? SHOPS[id].orders)
+    web.loadURL(url ?? SHOPS[id].enter ?? SHOPS[id].orders)
     await show(web)
     const code = id === 'pdd' ? pddCodeIn(extra) : null
     // 码是什么时候出的不知道, 少算两分钟
@@ -421,11 +421,14 @@ function learn(id: StoreId, from: number, cookies: Kept[]) {
 }
 const passOf = () => readLogin('mi')?.cookies.find(c => c.name === 'passToken')?.value
 const renewed: Partial<Record<StoreId, string>> = {}      // 排查用
+/** 华为商城的登录是哪一份. 发请求前后不一样, 就是途中换过了, 旧的回应不能再存 */
+const hwNow = () => readLogin('hw')?.cookies.find(c => c.name === 'euid' && SHOPS.hw.site.test(bare(c.domain)))?.value
 /** 华为的防伪码二十分钟就换, 官方网页也是这样去要新的 */
 async function newCsrf(from: number): Promise<boolean> {
-  const cookies = readLogin('hw')?.cookies ?? [], host = 'openapi.vmall.com'
+  const cookies = readLogin('hw')?.cookies ?? [], was = hwNow(), host = 'openapi.vmall.com'
   const res = await fetch(`https://${host}/csrftoken.js`, { timeout: 10, headers: { 'User-Agent': UA, Origin: 'https://m.vmall.com', Referer: 'https://m.vmall.com/', Cookie: cookieFor(host, cookies) } } as any)
   const value = (await res.text()).match(/csrftoken\s*=\s*"([A-Za-z0-9]+)"/)?.[1]
+  if (hwNow() !== was) return true
   renewed.hw = value ? '换了防伪码' : '没换到防伪码'
   const { site } = SHOPS.hw, fresh = (res.cookies ?? []).filter(c => site.test(bare(c.domain)) && c.name !== 'CSRF-TOKEN')
   if (value) learn('hw', from, [...mix(cookies, fresh).filter(c => c.name !== 'CSRF-TOKEN' || !site.test(bare(c.domain))), { name: 'CSRF-TOKEN', value, domain: '.vmall.com', path: '/', isSecure: true, isHTTPOnly: false }])
@@ -463,9 +466,53 @@ async function walkMi(from: number): Promise<boolean> {
   else if (no) refuse()
   return got
 }
+/** 华为商城的登录几小时就没了. 照官方授权页走一遍: 问去哪登录 → 账号中心给凭证 → 换成回商城的网址 → 商城给新的 */
+let walking: Promise<boolean> | null = null, walked = 0          // walked: 上次走的时间, 十分钟内不为每一单再走
+const renewHw = (from: number) => walking ??= walkHw(from).finally(() => { walking = null })
+async function walkHw(from: number): Promise<boolean> {
+  if (refused('hw') || Date.now() - walked < 10 * 60_000) return false          // 账号中心说过不认, 不反复敲
+  const { site, sso, enter } = SHOPS.hw, hostOf = (at: string) => at.match(/^https:\/\/([\w.-]+)(?::\d+)?(?=[/?#]|$)/i)?.[1] ?? '', ours = (at: string) => site.test(hostOf(at)) || sso!.test(hostOf(at))
+  const was = hwNow()
+  let jar = readLogin('hw')?.cookies ?? [], step = '授权页', got = false, no = false
+  const ask = async (at: string, form?: string) => {
+    if (!ours(at)) throw new Error('没给下一步')          // 只带去华为自己的网站
+    let next = ''
+    const res = await fetch(at, {
+      timeout: 10, handleRedirect: async (r: { url: string }) => { next = r.url; return null },
+      headers: { 'User-Agent': UA, Cookie: cookieFor(hostOf(at), jar), ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded', interfaceVersion: 'v3', fromLoginAuth: 'false', Origin: `https://${hostOf(at)}` } : {}) },
+      ...(form ? { method: 'POST', body: form } : {}),
+    } as any)
+    walked = Date.now()          // 有回应就算走过, 断网不算
+    jar = mix(jar, (res.cookies ?? []).filter(c => site.test(bare(c.domain)) || sso!.test(bare(c.domain))))
+    return { next, data: form ? parsedText(await res.text()) : null }
+  }
+  try {
+    let at = s((await ask(`https://${hostOf(enter!)}/oauth2/ajax/getLoginWay`, enter!.split('?')[1])).data?.loginInteractInfo?.cas?.casLoginRedirectUrl)
+    if (at) step = '账号中心'
+    for (let hop = 0; hop < 4 && !/\/loginCallback\?/.test(at) && !no; hop++) {
+      at = (await ask(at)).next
+      no = /\/CAS\/(portal|mobile)\//.test(at)          // 要人来登录
+    }
+    if (!no) {
+      step = '换网址'
+      at = s((await ask(`https://${hostOf(at)}/oauth2/ajax/login`, at.slice(at.indexOf('?') + 1))).data?.code)
+      if (!site.test(hostOf(at))) throw new Error('没给商城的网址')
+      step = '回商城'
+      at = (await ask(at)).next
+      got = site.test(hostOf(at))
+    }
+  } catch (e) { step += ` ${(e as Error).message}` }
+  renewed.hw = got ? '续上了登录' : no ? '账号中心没认, 要重新登录一次' : `没续上, 停在${step}`
+  log(`华为商城: ${renewed.hw}`)
+  // 小组件和脚本不在一起跑, 途中那边可能已经换了新的
+  if (hwNow() !== was) return true
+  if (got) learn('hw', from, jar)
+  else if (no) { const old = readLogin('hw'); if (old?.state === 'ok' && eraOf('hw') === from) saveLogin('hw', { ...old, refused: true }) }
+  return got
+}
 /** 和官方网页发一样的请求, 只带那个网址自己的 Cookie. 返回里补上网址, 和从网页抄到的一样读 */
 async function postStore(id: StoreId, q: Ask, from: number): Promise<any> {
-  const { site, orders } = SHOPS[id], cookies = readLogin(id)?.cookies ?? [], origin = orders.match(/^https:\/\/[^/]+/)![0]
+  const { site, orders } = SHOPS[id], cookies = readLogin(id)?.cookies ?? [], was = hwNow(), origin = orders.match(/^https:\/\/[^/]+/)![0]
   const csrf = id === 'hw' ? cookies.find(c => c.name === 'CSRF-TOKEN' && site.test(bare(c.domain)))?.value : undefined
   const res = await fetch(q.url, {
     method: 'POST', timeout: 15,
@@ -477,14 +524,24 @@ async function postStore(id: StoreId, q: Ask, from: number): Promise<any> {
   } as any)
   // 接口顺便给的新登录也要存, 不然旧的到期就断了
   const fresh = (res.cookies ?? []).filter(c => site.test(bare(c.domain)))
-  if (fresh.length) learn(id, from, mix(readLogin(id)?.cookies ?? [], fresh))
+  if (fresh.length && (id !== 'hw' || hwNow() === was)) learn(id, from, mix(readLogin(id)?.cookies ?? [], fresh))
   return { ...parsedText(await res.text()), __url: q.url }
 }
 /** 说登录或防伪码到期了, 就先续上再问一次 */
 async function askStore(id: StoreId, q: Ask): Promise<any> {
-  const from = eraOf(id), r = await postStore(id, q, from)
-  const again = id === 'hw' ? s(r.resultCode) === '200917' && await newCsrf(from) : s(r.code) === '10001002' && await renewMi(from)
-  return again ? postStore(id, q, from) : r
+  const from = eraOf(id), was = hwNow()
+  let r = await postStore(id, q, from)
+  if (id === 'mi') return s(r.code) === '10001002' && await renewMi(from) ? postStore(id, q, from) : r
+  if (s(r.resultCode) === '200916' && hwNow() !== was) r = await postStore(id, q, from)          // 等的时候别的查询已经续上了
+  // 防伪码和登录可能一起到期, 换了登录又要新的防伪码
+  for (let n = 0, last = ''; n < 3; n++) {
+    const code = s(r.resultCode)
+    if (code === last) break          // 换了还是同一个原因
+    last = code
+    if (!(code === '200917' ? await newCsrf(from) : code === '200916' && await renewHw(from))) break
+    r = await postStore(id, q, from)
+  }
+  return r
 }
 /** 问不到, 或者一单都没有时返回 false, 再打开官方网页看 */
 async function directOrders(id: StoreId): Promise<boolean> {
@@ -681,7 +738,7 @@ export async function loadOrders(id: ShopId, force = false, onEach: () => void =
     if (!alive(id, web)) return          // 查的途中退出了
     if (!got || got < 0) {
       const why = got ? null : await stuck(id, web, `${SHOPS[id].name}没返回订单`)
-      problems[id] = `没等到订单, 停在 ${(web.url ?? '').replace(/[?#].*/, '')}`
+      problems[id] = `没等到订单, 停在 ${place(web.url ?? '')}`
       await asked
       if (!quick?.length) throw why ?? new ParcelError('net', `${SHOPS[id].name}没返回订单，稍后再试`)
       // 有以前的订单就留着, 没有时显示京东快递的
@@ -1005,7 +1062,7 @@ export const readOrder = <T,>(x: Parcel, read: (all: any[], text: string) => T |
   extra.length = 0
   let text = '', bad = 0
   const from = Date.now(), jd = id === 'jd', own = () => extra.filter(r => !r?.__order || r.__order === code), main = () => own().find(r => r?.__main)
-  const note = (how: string) => { const all = own(), m = main() ?? all[0]; orderShape = `${how}, ${((Date.now() - from) / 1000).toFixed(1)} 秒, 收到 ${extra.length} 份, 这一单的 ${all.length} 份, 代码 ${s(m?.code) || '没有'}, 官方发的: ${s(m?.__sent)}, 外层: ${Object.keys(m ?? {}).sort().join(' ') || '没有'}, 楼层: ${namesIn(m) || '没有'}, 停在 ${(web.url ?? '').replace(/[?#].*/, '')}` }
+  const note = (how: string) => { const all = own(), m = main() ?? all[0]; orderShape = `${how}, ${((Date.now() - from) / 1000).toFixed(1)} 秒, 收到 ${extra.length} 份, 这一单的 ${all.length} 份, 代码 ${s(m?.code) || '没有'}, 官方发的: ${s(m?.__sent)}, 外层: ${Object.keys(m ?? {}).sort().join(' ') || '没有'}, 楼层: ${namesIn(m) || '没有'}, 停在 ${place(web.url ?? '')}` }
   // 京东的页面已经开着时就地换单, 不用整页重开
   const hop = jd && NEW_JD.test(web.url ?? ''), page = orderPage(x)
   // 只看页面上的字时, 刚好停在这一单就不用换

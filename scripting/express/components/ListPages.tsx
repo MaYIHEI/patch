@@ -34,8 +34,7 @@ function useRoom(now: string): number {
 /** 固定在顶上的筛选, 列表从下面滑过. 换一家时列表回到最上面 */
 function float(pills: [string, string][], now: string, pick: (id: string) => void) {
   let top = (_: string) => {}
-  // 没有筛选时也占着位置: 滚动视图上的属性不能时有时无
-  return { float: pills.length ? <Fit><Pills tight all={pills} now={now} pick={id => { pick(id); top('top') }} /></Fit> : <VStack frame={{ height: 0 }} />, scroll: { more: {}, onPhase: () => {}, reader: (to: (id: string) => void) => { top = to } } }
+  return { float: pills.length ? <Fit><Pills tight all={pills} now={now} pick={id => { pick(id); top('top') }} /></Fit> : null, scroll: { more: {}, onPhase: () => {}, reader: (to: (id: string) => void) => { top = to } } }
 }
 export function AllPage() {
   const { items } = useFeed(), [hold] = useState(newHold), open = useOpener(hold), [only, setOnly] = useState('')

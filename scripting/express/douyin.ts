@@ -110,6 +110,7 @@ const NAME = /^(product|goods|item)_?(name|title)$/, PIC = /^(https?:)?\/\/\S*(e
 const NUMBER: Record<string, string> = { 2: '待发货', 3: '已发货', 101: '部分发货', 5: '交易成功' }
 const WORD = /^(待发货|等待发货|部分发货|已发货|待收货|运输中|派送中|待取件|已签收|交易成功|交易完成|已完成|待评价|已收货)$/
 const OFF = /^(待付款|待支付|等待付款|已取消|已关闭|交易关闭|订单关闭|订单已取消|退款中|退款成功|已退款|售后中)$/
+const TEXT = /status|state|title|text|desc|name|content/i
 const stepsOf = (d: any): Step[] => [d, ...arr(d?.order_section_logistics_list)].flatMap(x => arr(x?.data))
   .map(x => { const text = s(x?.context).replace(/<[^>]+>/g, ''); return { time: jdTime(s(x?.ftime) || s(x?.time)), status: s(x?.title), text, province: '', city: '', tel: telIn(text) } })
   .filter(x => x.text).sort((a, b) => a.time < b.time ? 1 : a.time > b.time ? -1 : 0)
@@ -128,9 +129,8 @@ export function fromDy(id: string, nodes: any[]): Parcel | null {
     const old = goods.find(g => g.name === name && (!g.spec || !next.spec || g.spec === next.spec))
     if (old) { old.pic ??= next.pic; old.spec ??= next.spec; old.num ??= next.num; old.price ??= next.price } else goods.push(next)
   })
-  const text = /status|state|title|text|desc|name|content/i
-  if (pick(all, text, OFF)) return null
-  const word = pick(all, text, WORD) || NUMBER[pick(all, /^shop_order_status$/) || pick(all, /^(order_status|final_status)$/)]
+  if (pick(all, TEXT, OFF)) return null
+  const word = pick(all, TEXT, WORD) || NUMBER[pick(all, /^shop_order_status$/) || pick(all, /^(order_status|final_status)$/)]
   if (!word) return null
   const way = nodes.map(o => o?.logistics).find(Boolean), first = stepsOf(way)[0], said = first?.text ?? pick(all, /^extend_title$/, /[\u4e00-\u9fa5]{4}/)
   const pic = goods.find(g => g.pic)?.pic ?? photo(all), name = goods[0]?.name ?? '抖音商城订单', at = /待发货|等待发货/.test(word)
@@ -227,7 +227,9 @@ function digest(from: string, { data, cut = false }: Got) {
   for (const r of data) for (const [id, nodes] of ordersIn(r)) if (!all.has(id)) all.set(id, nodes)
   const items = [...all].map(([id, nodes]) => fromDy(id, nodes)).filter((x): x is Parcel => !!x)
   last = `${shapeOf(from, all, items)}\n${outerOf(data)}`
-  return { t: Date.now(), items, shape: last, count: all.size, ids: [...all.keys()].map(id => `dy:${id}`), cut }
+  // 一单都认不出, 又不是都取消了: 平台换了写法, 以前的先留着
+  const lost = !items.length && [...all.values()].some(nodes => !pick(leaves(nodes), TEXT, OFF))
+  return { t: Date.now(), items, shape: last, count: all.size, ids: lost ? [] : [...all.keys()].map(id => `dy:${id}`), cut: cut || lost }
 }
 
 // ── 登录和更新 ──────────────────────────────────────────
@@ -253,7 +255,7 @@ function joined(): Parcel[] {
     const w = all!.ways[x.order!], top = w?.steps[0]
     if (!w) return x
     // 列表说已经到站了, 单独问到的还是路上的, 按列表的. 单独问的可能没给, 时间新不代表物流新
-    if (x.group === 'pickup' && !w.signed && (!top || groupBy(top.status, top.text) === 'moving')) return { ...x, no: w.no || x.no, company: w.company ?? x.company, steps: w.steps }
+    if (x.group === 'pickup' && !w.signed && (!top || groupBy(top.status, top.text) === 'moving')) return { ...x, no: w.no || x.no, company: w.company ?? x.company, code: w.code ?? x.code, station: w.station, steps: w.steps }
     const group = x.group === 'done' || w.signed ? 'done' : top ? groupBy(top.status, top.text) : x.group
     return {
       ...x, no: w.no || x.no, company: w.company ?? x.company, group, status: group === 'done' ? '已签收' : group === 'pickup' ? '待取件' : top?.status || x.status, last: top?.text ?? x.last, time: top?.time || x.time, steps: w.steps,
