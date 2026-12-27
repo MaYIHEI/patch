@@ -4,6 +4,7 @@ import { fcState } from './fengchao'
 import { statsOf } from './history'
 import { STAGES, keyOf, stage, timeMs } from './parcels'
 import type { Item } from './parcels'
+import { log } from './log'
 import { fitPic } from './look'
 import { cityIn, citiesOf } from './route'
 import type { Spot } from './route'
@@ -73,7 +74,8 @@ export function tilesOf(all: Item[]): Tiles {
 // 小组件内存小, 又等不了网络, 所以图先缩小存在本机. 存文件会弹出「读写文件」的权限, 所以放在 Storage 里
 // 2 是列表里的小图, 4 是「大片」用的大图, 只存最前面几件. 名字对不上的旧图会当成不用的删掉
 const PIC = 'express.pic.', SMALL = 400, BIG = 900, BIGS = 8
-const picKey = (url: string, big = false) => `${PIC}${big ? 4 : 2}.` + url.replace(/[^\w]/g, '').slice(-80)
+/** 只认路径. 同一张图每次给的服务器名和问号后面的签名会变, 算进去就会删了旧的又等新的 */
+const picKey = (url: string, big = false) => `${PIC}${big ? 4 : 2}.` + url.replace(/^https?:\/\/[^/]+|[?#].*$/g, '').replace(/[^\w]/g, '').slice(-80)
 const saved = (key: string) => { const d = Storage.getData(key); return d ? UIImage.fromData(d) : null }
 export const picOf = (url?: string, big = false) => url ? (big ? saved(picKey(url, true)) : null) ?? saved(picKey(url)) : null
 /** 平台给的多半是缩略图, 换成大图的地址 */
@@ -95,17 +97,26 @@ function shrink(img: UIImage, key: string, side: number) {
   const data = fitPic(img, side / Math.min(img.width, img.height)).toJPEGData(0.8)
   if (data) Storage.setData(key, data)
 }
-/** 小组件自己补图. 它的内存只有 30MB 左右, 用超了会被系统关掉, 所以一张张来, 解开以后占不到剩下的三分之一才解. 解过的图不会马上放掉,
- * 所以一轮最多补三张, 还要留够画小组件用的, 剩下的下次再补. 先补小图, 再补大图 */
+/** 还缺几张小图 */
+export const lackPics = (tiles: Pics) => wanted(tiles).urls.filter(u => !Storage.contains(picKey(u))).length
+/** 小组件自己补图. 它的内存只有 30MB 左右, 用超了会被系统关掉, 所以一张张来, 解开以后占不到剩下的三分之一、还剩 8MB 画图才解. 解过的图不会马上放掉,
+ * 所以一轮最多补三张, 还要留够画小组件用的, 剩下的下次再补. 先补小图, 再补大图. 真机上还没查就只剩 13MB, 小图留 9MB 就下 */
 export async function keepPicsSmall(tiles: Pics, round: { tried: Set<string>; left: number }): Promise<void> {
-  const { urls, bigs } = wanted(tiles)
+  const { urls, bigs } = wanted(tiles), before = lackPics(tiles)
+  let low = false, huge = 0
   for (const [url, key, side] of [...urls.map(u => [u, picKey(u), SMALL] as const), ...bigs.map(u => [bigUrl(u), picKey(u, true), BIG] as const)]) {
     if (!/^https:/.test(url) || Storage.contains(key) || round.tried.has(key)) continue
-    if (!round.left || Device.availableMemory < 14e6) return
+    if (!round.left) break
+    if (Device.availableMemory < (side === BIG ? 14e6 : 9e6)) { low = side === SMALL; break }
     round.tried.add(key)
     const img = await Promise.race([fetched(url), new Promise<null>(ok => { setTimeout(() => ok(null), 4000) })])
-    try { if (img && img.width * img.height * 4 < Device.availableMemory / 3) { round.left--; shrink(img, key, side) } } catch (e) { console.error(e) }
+    try {
+      if (!img) continue
+      const free = Device.availableMemory
+      if (img.width * img.height * 4 < Math.min(free / 3, free - 8e6)) { round.left--; shrink(img, key, side) } else if (side === SMALL) huge++
+    } catch (e) { console.error(e) }
   }
+  if (before) log(`小组件补图: 缺 ${before} 张, 补完还缺 ${lackPics(tiles)} 张, 还剩 ${Math.round(Device.availableMemory / 1048576)} MB${low ? ', 内存不够先停' : ''}${huge ? `, ${huge} 张太大没解` : ''}`)
 }
 /** 补上没存过的. 返回有没有新的 */
 export async function keepPics(tiles: Pics): Promise<boolean> {

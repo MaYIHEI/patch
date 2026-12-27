@@ -1,5 +1,6 @@
 // 三页共用的包裹: 从各平台读、出错、正在读都在这里, 变了就叫各页重画
 import { useEffect, useState } from 'scripting'
+import { looked } from './background'
 import { getHomePickupsFromStore, refreshWidgetDataCacheFromStore } from './dataStore'
 import { dyAt, dyState, fillDy, loadDy } from './douyin'
 import { fcAt, fcState, loadBoxes } from './fengchao'
@@ -13,9 +14,9 @@ import { STORE_IDS } from './stores'
 import { SHOP_IDS, fillJd, fillSteps, fillStores, fillWays, loadOrders, shopAt, shopState, syncPdd } from './shops'
 import type { ShopId } from './shops'
 import { ParcelError, cachedParcels, fillGoods, loadParcels, loginState } from './taobao'
-import { keepPics } from './tiles'
+import { keepPics, lackPics } from './tiles'
 import { safeRefreshWidget } from './utils'
-import { loadWidgetData } from './widgetData'
+import { loadWidgetData, tapped } from './widgetData'
 
 export type Source = 'taobao' | 'dy' | 'sf' | 'fc' | ShopId
 export const SOURCES: Source[] = ['taobao', 'jd', 'pdd', 'dy', 'sf', 'fc', ...SHOP_IDS.filter(id => id !== 'jd' && id !== 'pdd')]
@@ -93,9 +94,11 @@ async function read(force: boolean, only?: Source) {
     has('fc') && loadBoxes(force).catch(failed('fc')).then(again),
   ])
   if (Object.values(feed.errors).some(e => e?.kind === 'net')) early()
-  else if (!only) Storage.set(ASKED, Date.now())
+  else if (!only) { Storage.set(ASKED, Date.now()); looked() }
   await refreshWidgetDataCacheFromStore()
   changed()
+  // 小组件的图先存, 不等下面的物流. 有的人看一眼就退出
+  keepPics(loadWidgetData().tiles).then(got => { if (got) safeRefreshWidget() }).catch(e => console.error(e))
   // 商品图、京东和拼多多的物流一件件补, 补到一件就显示一件
   filling = filling.then(async () => {
     await Promise.all([has('taobao') && fillGoods(again).then(() => fillSteps(again)).catch(failed('taobao')), has('pdd') && fillWays(again).catch(failed('pdd')), has('jd') && fillJd(again).catch(failed('jd')), has('dy') && fillDy(again).catch(failed('dy')),
@@ -106,6 +109,17 @@ async function read(force: boolean, only?: Source) {
     fresh.push(await keepShot(mapOf(tiles.list)).catch(e => { console.error(e); return false }))
     if (fresh.some(Boolean)) safeRefreshWidget()
   }).catch(e => console.error(e))
+}
+/** 马上让桌面重画, 不去各家查. 缺的商品图下好了再画一次. 返回还缺几张 */
+export async function redrawWidgets(): Promise<number> {
+  await refreshWidgetDataCacheFromStore()
+  const draw = () => { tapped(); safeRefreshWidget() }          // 当成点了一下, 小组件重画时也不联网
+  draw()
+  const { tiles } = loadWidgetData()
+  if (await keepPics(tiles)) draw()
+  const lack = lackPics(tiles)
+  if (lack) log(`立即刷新小组件: 还缺 ${lack} 张图没下到`)
+  return lack
 }
 /** 退出一家以后, 它的包裹和提示都不要了 */
 export async function left() {

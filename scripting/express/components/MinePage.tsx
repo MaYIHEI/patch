@@ -4,9 +4,9 @@ import { accounts } from '../accounts'
 import { getAvatar } from '../avatar'
 import type { Avatar, Mood } from '../avatar'
 import { FONT } from '../design'
-import { load, reread, useFeed } from '../feed'
+import { load, redrawWidgets, reread, useFeed } from '../feed'
 import { statsOf } from '../history'
-import { ACCENT, Card, Chevron, Group, NavRow, Page, PickerRow, Rows, ToggleRow } from '../kit'
+import { ACCENT, ActionRow, Card, Chevron, Group, NavRow, Page, PickerRow, Rows, ToggleRow } from '../kit'
 import { keepShot, mapOf } from '../map'
 import { readAt } from '../parcels'
 import { people } from '../people'
@@ -14,7 +14,7 @@ import { GAP_TOP, RING, wayOf } from '../sink'
 import { stationName, stations } from '../stations'
 import { sample } from '../styles/sample'
 import { loadWidgetData } from '../widgetData'
-import { agoOf } from '../words'
+import { agoOf, clockOf } from '../words'
 import { AccountsPage } from './AccountsPage'
 import { PeoplePage } from './PeoplePage'
 import { Ring } from './Ring'
@@ -87,9 +87,15 @@ const Stops = (props: { way: number; lift: number }) => (
   </VStack>
 )
 export function MinePage(props: { onClose: () => void; active: boolean }) {
-  const { items, loading, ready } = useFeed(), { cfg, change, again } = useConfig(), [open, setOpen] = useState(false), [avatar, setOwn] = useState(getAvatar), { sink, full, scroll } = useSink()
+  const { items, loading, ready } = useFeed(), { cfg, change, again } = useConfig(), [open, setOpen] = useState(false), [avatar, setOwn] = useState(getAvatar), [drawn, setDrawn] = useState(''), { sink, full, scroll } = useSink()
   useEffect(() => { if (!ready) reread() }, [])
   const named = people(items).filter(p => p.name), n = stations().length, sms = items.filter(x => x.from === 'sms').length
+  async function redraw() {
+    setDrawn('正在刷新')
+    const lack = await redrawWidgets().catch(e => { console.error(e); return -1 })
+    if (!lack) HapticFeedback.notificationSuccess()
+    setDrawn(lack < 0 ? '没刷新成' : lack ? `还缺 ${lack} 张图` : `${clockOf(Date.now())} 已刷新`)
+  }
   /** 打开时先截一张, 没有 PRO 就不开. 没有在路上的件时截示例那条. 报 take failed 是有 PRO、苹果地图没给图: 照样打开, 每次更新包裹会再截 */
   async function realMap(on: boolean) {
     let late = false
@@ -120,6 +126,7 @@ export function MinePage(props: { onClose: () => void; active: boolean }) {
           <ToggleRow icon="lock.iphone" title="取件码放锁屏" value={cfg.autoLock} onChanged={v => { change({ autoLock: v }) }} />
         </Group>
         <Group title="小组件" note="到时间就去各平台查一次包裹和物流，不只是重画。具体几点由系统决定，常会晚一些。">
+          <ActionRow icon="arrow.clockwise" title="立即刷新小组件" sub="马上重画，补上缺的商品图" value={drawn} disabled={drawn === '正在刷新'} action={() => { redraw() }} />
           <NavRow icon="square.grid.2x2" title="样式库和外观" value={lookName()} destination={<WidgetsPage />} />
           <ToggleRow icon="map" title="真实地图" pro sub="「路线图」那款用" value={cfg.realMap} onChanged={realMap} />
           <PickerRow icon="clock" title="更新间隔" value={cfg.every} options={[1, 2, 4, 6].map(h => [h, `${h} 小时`] as [number, string])} onChanged={h => { change({ every: h }) }} />

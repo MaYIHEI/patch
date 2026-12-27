@@ -39,26 +39,30 @@ export function overdue(items: PickupInfo[], days: number, now = Date.now(), tim
 export function remind(items: PickupInfo[]): Promise<void> {
   const cfg = settings()
   return line = line.then(async () => {
-    await Notification.removeAllPendingsOfCurrentScript()
+    // 先排新的再删旧的. 反过来的话, 中途被系统停掉就一条提醒都不剩
+    const old = (await Notification.getAllPendingsOfCurrentScript()).map(x => x.identifier)
     blocked = false
-    if (!items.length) return
-    const add = async (x: { title: string; body: string; trigger: any }) => { if (!await Notification.schedule(x)) blocked = true }
-    for (const hour of new Set([cfg.remindHour, cfg.remindHour && cfg.remindHour2].filter(Boolean))) await add({
-      title: `还有 ${items.length} 件快递没取`, body: placesText(items),
-      trigger: new CalendarNotificationTrigger({ dateMatching: new DateComponents({ hour, minute: 0 }), repeats: true }),
-    })
-    for (const x of overdue(items, cfg.overdueDays, Date.now(), cfg.overdueTimes).slice(0, 14)) await add({
-      title: `${x.items.length} 件快递放了 ${cfg.overdueDays} 天${cfg.overdueTimes > 1 ? '以上' : ''}`, body: `${placesText(x.items)}，再不取可能收费或退回`,
-      trigger: new CalendarNotificationTrigger({ dateMatching: new DateComponents({ year: x.when.getFullYear(), month: x.when.getMonth() + 1, day: x.when.getDate(), hour: 10, minute: 0 }), repeats: false }),
-    })
-    if (cfg.nearby) for (const [name, xs] of byPlace(items).slice(0, 5)) {
-      const at = placeOf(name)
-      if (at) await add({
-        title: `到${name}了，有 ${xs.length} 件要取`, body: codesText(xs) ? `取件码 ${codesText(xs)}` : '打开看取件码',
-        trigger: new LocationNotificationTrigger({ region: { identifier: `express.${name}`, center: { latitude: at.latitude, longitude: at.longitude }, radius: NEAR, notifyOnEntry: true, notifyOnExit: false }, repeats: true }),
-      })
-    }
+    if (items.length) await plan(items, cfg)
+    if (old.length) await Notification.removePendings(old)
   }).catch(e => { blocked = true; console.error(e) })              // 提醒是附带的, 排不上也不能影响包裹
+}
+async function plan(items: PickupInfo[], cfg: ReturnType<typeof settings>) {
+  const add = async (x: { title: string; body: string; trigger: any }) => { if (!await Notification.schedule(x)) blocked = true }
+  for (const hour of new Set([cfg.remindHour, cfg.remindHour && cfg.remindHour2].filter(Boolean))) await add({
+    title: `还有 ${items.length} 件快递没取`, body: placesText(items),
+    trigger: new CalendarNotificationTrigger({ dateMatching: new DateComponents({ hour, minute: 0 }), repeats: true }),
+  })
+  for (const x of overdue(items, cfg.overdueDays, Date.now(), cfg.overdueTimes).slice(0, 14)) await add({
+    title: `${x.items.length} 件快递放了 ${cfg.overdueDays} 天${cfg.overdueTimes > 1 ? '以上' : ''}`, body: `${placesText(x.items)}，再不取可能收费或退回`,
+    trigger: new CalendarNotificationTrigger({ dateMatching: new DateComponents({ year: x.when.getFullYear(), month: x.when.getMonth() + 1, day: x.when.getDate(), hour: 10, minute: 0 }), repeats: false }),
+  })
+  if (cfg.nearby) for (const [name, xs] of byPlace(items).slice(0, 5)) {
+    const at = placeOf(name)
+    if (at) await add({
+      title: `到${name}了，有 ${xs.length} 件要取`, body: codesText(xs) ? `取件码 ${codesText(xs)}` : '打开看取件码',
+      trigger: new LocationNotificationTrigger({ region: { identifier: `express.${name}`, center: { latitude: at.latitude, longitude: at.longitude }, radius: NEAR, notifyOnEntry: true, notifyOnExit: false }, repeats: true }),
+    })
+  }
 }
 
 const SEEN_KEY = 'express.seen'

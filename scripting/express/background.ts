@@ -16,6 +16,9 @@ const KEY = 'express.background', AGAIN = 'express.background.again', RETRY = 15
 /** 下次该查的时间. 从上次查算起, 中间点小组件不往后推 */
 export const dueAt = () => (Number(Storage.get(KEY)) || 0) + settings().every * 3600_000
 
+/** App 刚全部查过一遍, 小组件从现在起重新等满间隔. 不然它跟着重画时又查一遍, 内存不够就画不出来 */
+export const looked = () => { Storage.set(KEY, Date.now()); Storage.set(AGAIN, false) }
+
 const quiet = () => {}
 
 /** 各家同时查, 都不打开网页. 一家的列表查完就接着一件件问它的每一单, 不等别家. 等不到就先用上次的 */
@@ -28,7 +31,7 @@ export async function lookNow(force = true, wait = 10_000) {
   const tb = loginState() === 'ok' ? loadParcels(force).then(() => loadUnsent(force)) : null, quick = loadQuick(force), dy = loadDy(force, true)
   const lists = Promise.allSettled([tb, loadBills(force), loadBoxes(force), dy, quick.jd, quick.pdd, ...quick.stores]).then(async all => {
     // 要重新登录、安全验证、被限流的, 再查也没用
-    if (!all.some(r => r.status === 'rejected' && !['login', 'verify', 'busy'].includes(r.reason?.kind))) { Storage.set(KEY, Date.now()); Storage.set(AGAIN, false) }
+    if (!all.some(r => r.status === 'rejected' && !['login', 'verify', 'busy'].includes(r.reason?.kind))) looked()
     await refreshWidgetDataCacheFromStore(true)          // 后面可能被系统停掉, 先存一次
   })
   // 有的人只看小组件, 新包裹的图也在这里下. 淘宝的图要等商品查完才有, 所以不止一次, 排队来. 有一家迟迟不回话就先下别家的
