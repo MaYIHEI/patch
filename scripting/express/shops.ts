@@ -3,7 +3,8 @@
 // - 登录 Cookie 只存 Keychain, 只放回各自官方域名的网页里
 // - 网页要登录或验证时就停下, 由用户在官方页面里自己完成
 import { fetch } from 'scripting'
-import { cookieFor, directReport, forgetDirect, jdDetail, jdMap, jdPack, jdPage, jdTrack, pddAsk, pddPage } from './direct'
+import { cookieFor, directReport, forgetDirect, jdDetail, jdMap, jdPack, jdPage, jdTrack, pddAsk, pddFresh, pddPage } from './direct'
+import { log } from './log'
 import { ownKey } from './parcels'
 import { JD_LOGO, forgetMen, kdPhoto, kdList, kdMan, kdManReport, kdMap, kdSigns, kdSteps } from './jdexpress'
 import { ParcelError, UA, STEPS_KEY, UNSENT, cachedParcels, isNo, loadTrace, maskPhone, stamp, telIn, webImage } from './taobao'
@@ -20,7 +21,7 @@ export const SHOPS: Record<ShopId, { name: string; orders: string; site: RegExp;
 export const SHOP_IDS: ShopId[] = ['jd', 'pdd', ...STORE_IDS]
 
 type Kept = { name: string; value: string; domain: string; path: string; isSecure: boolean; isHTTPOnly: boolean }
-type Login = { cookies: Kept[]; state: 'ok' | 'expired'; refused?: boolean }      // refused: 后台没续上, 要打开脚本用网页再试
+type Login = { cookies: Kept[]; state: 'ok' | 'expired'; refused?: boolean; box?: string }      // refused: 后台没续上, 要打开脚本用网页再试. box: 上次从 BoxJS 读到的
 /** 单独查到的运单号和最新物流, 按订单存 */
 type Way = { t: number; no: string; nos?: string[]; company?: string; group?: Parcel['group']; status?: string; last?: string; code?: string; station?: string; time?: string; ordered?: string; eta?: string; many?: boolean; list?: string; v?: 2 }      // 没有 v 的是旧版本查的, 可能漏了时间
 type Orders = { v: 3; b?: 2; t: number; items: Parcel[]; shape: string }      // v 不对的是旧版本存的, 重新查. b 不是 2 的存得不全, 早点重读
@@ -39,13 +40,37 @@ function saveLogin(id: ShopId, next: Login) {
 export const shopState = (id: ShopId) => readLogin(id)?.state ?? 'none'
 export const refused = (id: ShopId) => !!readLogin(id)?.refused
 
-/** 拼多多备用登录: 用户自己抓到的 Cookie. 不走网页登录, 就不会新开一个登录 */
-export function pastePdd(text: string) {
-  const cookies = text.split(/[;\n]/).map(p => p.replace(/^\s*cookie\s*:/i, '').trim()).filter(p => /^[\w.-]+=./.test(p))
-    .map(p => ({ name: p.slice(0, p.indexOf('=')), value: p.slice(p.indexOf('=') + 1), domain: '.yangkeduo.com', path: '/', isSecure: true, isHTTPOnly: true }))
-  if (!cookies.some(c => c.name === 'PDDAccessToken')) throw new ParcelError('login', '剪贴板里没有拼多多的登录信息，要有 PDDAccessToken 这一项')
-  shopLogout('pdd')          // 可能换了账号, 以前的不留
-  saveLogin('pdd', { cookies, state: 'ok' })
+pddFresh.save = (token, sent) => {
+  const old = readLogin('pdd')
+  if (old?.state !== 'ok' || !old.cookies.some(c => c.name === 'PDDAccessToken' && c.value === sent)) return          // 查的途中换过登录
+  saveLogin('pdd', { ...old, cookies: old.cookies.map(c => c.name === 'PDDAccessToken' ? { ...c, value: token } : c) })
+  log('拼多多: 平台给了新的登录, 已存下')
+}
+
+// 会抓包的人: paperclip 的拼多多签到脚本记下 App 的登录, 每天给它续期. 这里只从 BoxJS 读, 不自己续
+async function readBox(): Promise<{ token: string; cookies: Kept[] }> {
+  const text = await fetch('https://boxjs.com/query/data/pinduoduo_cookie', { timeout: 4 } as any).then(r => r.text()).catch(() => { throw new ParcelError('net', '连不上 BoxJS，确认代理软件开着、装了 BoxJS') })
+  const got = parsedText(parsedText(text)?.val)
+  if (!s(got?.token)) throw new ParcelError('login', 'BoxJS 里没有拼多多的登录，先装好拼多多签到脚本，再打开一次拼多多 App')
+  const cookies = Object.entries({ PDDAccessToken: s(got.token), pdd_user_id: s(got.uid), pdd_user_uin: s(got.uin) }).filter(([, value]) => value).map(([name, value]) => ({ name, value, domain: '.yangkeduo.com', path: '/', isSecure: true, isHTTPOnly: true }))
+  return { token: s(got.token), cookies }
+}
+export async function importPdd() {
+  const { token, cookies } = await readBox()
+  shopLogout('pdd')
+  saveLogin('pdd', { cookies, state: 'ok', box: token })
+}
+/** 每次查之前看一眼签到脚本有没有换新登录. 只问本机的 BoxJS, 不碰拼多多. 过期了的也靠它恢复 */
+export async function syncPdd() {
+  const from = readLogin('pdd')
+  if (!from?.box) return
+  const got = await readBox().catch(() => null), old = readLogin('pdd')
+  if (!got || !old?.box || old.box !== from.box || got.token === old.box) return
+  const user = (all: Kept[]) => all.find(c => c.name === 'pdd_user_id')?.value
+  if (user(got.cookies) !== user(old.cookies)) shopLogout('pdd')          // App 换了账号, 以前的不留
+  saveLogin('pdd', { cookies: got.cookies, state: 'ok', box: got.token })
+  renew('pdd')
+  log('拼多多: 从 BoxJS 换了新的登录')
 }
 
 /** 能发给京东快递接口的 Cookie, 只要整个 jd.com 通用的 */
@@ -69,7 +94,7 @@ const hookOf = (id: ShopId) => `(function(){
   function order(q){ try { q = String(q); try { q = decodeURIComponent(q) } catch (e) {} var m = q.match(/"orderId"\\s*:\\s*"?(\\d+)/) || q.match(/order(?:_id|Code)"?\\s*[:=]\\s*"?(\\d+)/); return m ? m[1] : '' } catch (e) { return '' } }
   // 排查用: 官方页面自己发了哪些参数. 只有版本这类固定的带取值, 其他只记名字
   function sent(q){ try { var b = q.slice(q.indexOf(' ') + 1), body = ''; var all = b.split('&').map(function(p){ var i = p.indexOf('='), k = p.slice(0, i), v = decodeURIComponent(p.slice(i + 1).replace(/\\+/g, ' ')); if (k === 'body') { try { body = Object.keys(JSON.parse(v)).join(' ') } catch (e) {} } return /^(client|clientVersion|build|loginType|appid|uemps|isBackground|lang|xAPI\\w+)$/.test(k) ? k + '=' + v.slice(0, 20) : k }); return (all.join(' ') + '; body: ' + body).slice(0, 1500) } catch (e) { return '' } }
-  function send(t, q){ try { if (typeof t !== 'string') t = JSON.stringify(t); if (t && t.length < 3e6 && ${isStore(id) ? `/${STORES[id].urls}/.test(q)` : '/"(orderList|orders|wlStateDesc|passedBy|gPSList|gis_?[tT]race|orderMessageList|mapPointList|deliveryMan|virtualNumberInfo|dateSubmit|time_?[fF]orecast|combine_list|orderInfoItemInfoList|order_?[gG]oods)"/.test(t) || /\\/(express\\/(cabinet|mobile)|split\\/pack|binding\\/mobile|mobile\\/code\\/auth)\\/|functionId=myOrderInfo\\b/.test(q)'}) { var o = order(q), p = String(q).split(/[?# ]/)[0]; t = t.replace(/^\\s*\\{(?=\\s*")/, '{' + (o ? '"__order":"' + o + '",' : '') + (/functionId=myOrderInfo\\b/.test(q) ? '"__main":1,"__sent":' + JSON.stringify(sent(q)) + ',' : /functionId=orderTrackBusiness\\b/.test(q) ? '"__sent":' + JSON.stringify(sent(q)) + ',' : '') + '"__url":' + JSON.stringify(p) + ','); window.webkit.messageHandlers.orders.postMessage(t).catch(function(){}) } } catch (e) {} }
+  function send(t, q){ try { if (typeof t !== 'string') t = JSON.stringify(t); if (t && t.length < 3e6 && ${isStore(id) ? `/${STORES[id].urls}/.test(q)` : '/"(orderList|orders|wlStateDesc|passedBy|gPSList|gis_?[tT]race|orderMessageList|mapPointList|deliveryMan|virtualNumberInfo|dateSubmit|time_?[fF]orecast|combine_list|orderInfoItemInfoList|order_?[gG]oods)"/.test(t) || /\\/(express\\/(cabinet|mobile)|split\\/pack|binding\\/mobile|mobile\\/code\\/auth)\\/|generate_identification_code|functionId=myOrderInfo\\b/.test(q)'}) { var o = order(q), p = String(q).split(/[?# ]/)[0]; t = t.replace(/^\\s*\\{(?=\\s*")/, '{' + (o ? '"__order":"' + o + '",' : '') + (/functionId=myOrderInfo\\b/.test(q) ? '"__main":1,"__sent":' + JSON.stringify(sent(q)) + ',' : /functionId=orderTrackBusiness\\b/.test(q) ? '"__sent":' + JSON.stringify(sent(q)) + ',' : '') + '"__url":' + JSON.stringify(p) + ','); window.webkit.messageHandlers.orders.postMessage(t).catch(function(){}) } } catch (e) {} }
   var X = XMLHttpRequest.prototype, xs = X.send, xo = X.open
   X.open = function(m, u){ this.__url = u; return xo.apply(this, arguments) }
   X.send = function(b){ var q = this.__url + ' ' + b; this.addEventListener('load', function(){ try { send(this.responseType === 'json' ? this.response : !this.responseType || this.responseType === 'text' ? this.responseText : '', q) } catch (e) {} }); return xs.apply(this, arguments) }
@@ -165,7 +190,8 @@ async function keep(id: ShopId, web: WebViewController, seen: boolean): Promise<
   const cookies = (await web.getAllCookies()).filter(c => c.value && (from(c, site) || from(c, sso)))
     .map(({ name, value, domain, path, isSecure, isHTTPOnly }) => ({ name, value, domain, path, isSecure, isHTTPOnly }))
   if (cookie ? !cookies.some(c => c.name === cookie && from(c, site)) : !seen) return false
-  saveLogin(id, { cookies, state: 'ok' })
+  const box = readLogin(id)?.box
+  saveLogin(id, { cookies, state: 'ok', ...(box ? { box } : {}) })
   return true
 }
 
@@ -186,9 +212,15 @@ export async function until<T>(id: ShopId, web: WebViewController, seconds: numb
   return null
 }
 
+/** 页面上的字. 后台的网页没有尺寸, 有的页面 innerText 是空的, 这时一段段拿 */
+const WORDS = `var b = document.body, all = b ? b.innerText : ''
+  if (!b || all.trim()) return all
+  var w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT), out = [], n
+  while (n = w.nextNode()) if (n.data.trim() && !/^(SCRIPT|STYLE|NOSCRIPT)$/.test(n.parentNode.nodeName)) out.push(n.data.trim())
+  return out.join('\\n')`
 /** 等不到结果时看一眼停在什么页面上. 真的在要验证才让用户去官方页面, 其他的都当成没连上 */
 export async function stuck(id: ShopId, web: WebViewController, what: string): Promise<ParcelError> {
-  const text = String(await web.evaluateJavaScript<any>('return document.body ? document.body.innerText.slice(0, 3000) : ""').catch(() => '') ?? '')
+  const text = String(await web.evaluateJavaScript<any>(WORDS).catch(() => '') ?? '').slice(0, 3000)
   return /verif|captcha|risk_|cfe\.m\.jd|punish/i.test((web.url ?? '').replace(/[?#].*/, '')) || /安全验证|身份验证|拖动.{0,6}滑块|滑块验证|完成拼图|点击.{0,6}验证|快速验证|操作频繁|访问频繁/.test(text)
     ? new ParcelError('verify', `${what}，要先在官方页面里验证`) : new ParcelError('net', `${what}，稍后再试`)
 }
@@ -196,13 +228,18 @@ export async function stuck(id: ShopId, web: WebViewController, what: string): P
 const parsedText = (v: any) => { try { return JSON.parse(String(v || 'null')) } catch { return null } }
 /** 让用户在官方页面里登录或验证. show 负责把网页显示出来, 关掉才返回 */
 export async function openShop(id: ShopId, show: (web: WebViewController) => Promise<void>, url?: string) {
-  await visit(id, async (web, caught) => {
+  await visit(id, async (web, caught, extra) => {
     web.loadURL(url ?? SHOPS[id].orders)
     await show(web)
+    const code = id === 'pdd' ? pddCodeIn(extra) : null
+    // 码是什么时候出的不知道, 少算两分钟
+    if (code) shown = { code, until: Date.now() + (code.seconds - 120) * 1000 }
     // 只是来看某一单的, 没停在登录页就行
     if (!await keep(id, web, caught.length > 0 || (!!url && !SHOPS[id].login.test(web.url ?? '')))) throw new ParcelError('login', '还没登录成功，再试一次')
     if (caught.length) store(id, caught)
     if (url) return
+    const mine = readLogin(id)
+    if (mine?.box) saveLogin(id, { cookies: mine.cookies, state: 'ok' })          // 改用网页登录了, 不再跟着 BoxJS 换
     // 可能换了账号, 以前补的取件码不留; 列表标成旧的, 接着就去补全
     if (id === 'jd' || id === 'pdd') AppStorage.remove(HINTS[id])
     const now = cached(id)
@@ -359,6 +396,7 @@ export const loadKd = async () => { if (shopState('jd') === 'ok') await quickJd(
 export function loadQuick(force = false) {
   const gap = force ? 60_000 : TTL
   const one = async (id: ShopId) => {
+    if (id === 'pdd') await syncPdd()
     if (shopState(id) !== 'ok' || refused(id) || Date.now() - shopAt(id) < gap) return
     if (!(isStore(id) ? await directOrders(id) : await directList(id as 'jd' | 'pdd', () => {}, false))) throw new ParcelError('net', `${SHOPS[id].name}这次没直接给`)
   }
@@ -596,14 +634,23 @@ export async function pddPhones(): Promise<{ phone: string; name: string; common
   const other = page?.bindedMobileInfo ?? (list.length ? await pddAsk(cookies, 'apoc/express/detail/find/bind', { scene: '2' }, r => r.success !== false && !r.error_code).catch(() => null) : null)
   return list.map((x: any) => ({ phone: s(x?.mock_mobile), name: s(x?.alias), common: !!x?.commonly_used, shared: !!other?.capp_user_info_list?.length && s(other.mobile_id) === s(x?.mobile_id) })).filter(x => x.phone)
 }
+type PddCode = { code: string; seconds: number; phone?: string }
+const codeOf = (r: any): PddCode => ({ code: s(r.identification_code), seconds: Math.max(60, (Number(r.expire_mills) || 600_000) / 1000), phone: maskPhone(JSON.stringify(r.mobile_info ?? '')) })
+/** 官方身份码网页自己要到的码. 直接问常被拒 (网页带了风控签名), 所以听它的 */
+export const pddCodeIn = (extra: any[]): PddCode | null => { const r = extra.filter(x => /generate_identification_code/.test(String(x?.__url)) && s(x?.result?.identification_code)).pop(); return r ? codeOf(r.result) : null }
+/** 用户刚在官方网页里看到的码, 回来接着显示. 只用一次, 再要就换新的 */
+let shown: { code: PddCode; until: number } | null = null
 /** 拼多多的身份码. 和官方页面一样先看绑没绑手机号, 没绑的不出码 */
-export async function pddCode(): Promise<{ code: string; seconds: number; phone?: string } | null> {
+export async function pddCode(): Promise<PddCode | null> {
+  const last = shown, left = last ? (last.until - Date.now()) / 1000 : 0
+  shown = null
+  if (last && left > 30 && shopState('pdd') === 'ok') return { ...last.code, seconds: left }
   if (shopState('pdd') === 'ok') {
     const bind = await pddAsk(cookiesOf('pdd'), 'apoc/binding/mobile/dsd/fast/bind/c/mobile/pre/check', {}, r => 'has_binding_express_mobile' in r)
     if (bind && !bind.has_binding_express_mobile) throw new ParcelError('net', '拼多多要先绑定收快递的手机号，才有身份码')
   }
   const r = shopState('pdd') === 'ok' ? (await pddAsk(cookiesOf('pdd'), 'express_trackbox/generate_identification_code', { entry_source: 'APP' }, r => !!s(r?.result?.identification_code)))?.result : null
-  return r ? { code: s(r.identification_code), seconds: Math.max(60, (Number(r.expire_mills) || 600_000) / 1000), phone: maskPhone(JSON.stringify(r.mobile_info ?? '')) } : null
+  return r ? codeOf(r) : null
 }
 
 const SCROLL = `window.scrollTo(0, document.documentElement.scrollHeight)
@@ -737,12 +784,12 @@ export function stepsIn(text: string, id: ShopId): Step[] {
 }
 
 const TAP = `var best = null; document.querySelectorAll('div,span,button,a').forEach(function(e){
-  var t = (e.innerText || '').trim(), r = e.getBoundingClientRect()
+  var t = (e.innerText || e.textContent || '').trim(), r = e.getBoundingClientRect()
   if (/^(查看物流|查物流|物流详情|物流信息)$/.test(t) && r.height > 0 && (!best || r.height < best.getBoundingClientRect().height)) best = e })
   if (best) best.click(); return !!best`
 
 const PACKS = `var best = null; document.querySelectorAll('div,span,p,a').forEach(function(e){
-  var t = (e.innerText || '').trim(), r = e.getBoundingClientRect()
+  var t = (e.innerText || e.textContent || '').trim(), r = e.getBoundingClientRect()
   if (t.length < 30 && /[0-9一二三四五六七八九十]+\\s*个包裹|(查看|全部|更多).{0,4}包裹/.test(t) && r.height > 0 && (!best || r.height < best.getBoundingClientRect().height)) best = e })
   if (best) best.click(); return !!best`
 
@@ -870,7 +917,7 @@ async function readIn(web: WebViewController, extra: any[], x: Parcel, map: bool
       if (got) return got
       if (!url.includes(x.order!.slice(3))) return null          // 还停在上一单
     }
-    const text = String(await run('return document.body ? document.body.innerText : ""') ?? '')
+    const text = String(await run(WORDS) ?? '')
     no ||= text.match(/(?:运单号|快递单号|物流单号)[:：\s]*([A-Za-z0-9]{8,30})/)?.[1] ?? ''
     // 新版的文字没有固定格式, 只用它收到的数据
     const found = NEW_JD.test(page) ? [] : stepsIn(text, id)
@@ -962,9 +1009,9 @@ export const readOrder = <T,>(x: Parcel, read: (all: any[], text: string) => T |
   // 京东的页面已经开着时就地换单, 不用整页重开
   const hop = jd && NEW_JD.test(web.url ?? ''), page = orderPage(x)
   // 只看页面上的字时, 刚好停在这一单就不用换
-  const here = hop && !!stay && !!web.url?.includes(code), before = hop && !here ? s(await run('return document.body ? document.body.innerText : ""')) : null
+  const here = hop && !!stay && !!web.url?.includes(code), before = hop && !here ? s(await run(WORDS)) : null
   const probe = async (): Promise<T | null> => {
-    text = s(await run('return document.body ? document.body.innerText : ""'))
+    text = s(await run(WORDS))
     if (text === before) text = ''          // 还是上一单的
     // 拼多多有时直接把数据写在页面里
     const got = read(id === 'pdd' ? [...own(), parsedText(await run('return window.rawData ? JSON.stringify(window.rawData) : ""'))] : own(), text)
@@ -1195,8 +1242,8 @@ export const shopReport = () => SHOP_IDS.filter(id => shopState(id) !== 'none').
 }).join('\n\n')
 
 /** 单独开一个不显示的官方页面, 用完由调用的人关掉 */
-export async function openHidden(id: ShopId, url: string): Promise<WebViewController> {
-  const { web } = await open(id)
-  web.loadURL(url)
-  return web
+export async function openHidden(id: ShopId, url: string): Promise<Web> {
+  const room = await open(id)
+  room.web.loadURL(url)
+  return room
 }

@@ -2,7 +2,7 @@
 import { VStack, useState } from 'scripting'
 import { accounts } from '../accounts'
 import { GAP } from '../design'
-import { load, loadNew, stateOf, toError, useFeed } from '../feed'
+import { load, loadOne, stateOf, toError, useFeed } from '../feed'
 import type { Source } from '../feed'
 import { Fix } from '../kit'
 import { LOGIN_URL, ParcelError } from '../taobao'
@@ -28,11 +28,11 @@ export function Troubles(props: { onLogin: () => void }) {
   const lost = all.filter(a => errorOf(a.id)?.kind === 'net'), rest = all.filter(a => { const e = errorOf(a.id); return e && e.kind !== 'net' })
   // 没登录任何一家, 只关注了单号的, 出错记在淘宝名下
   const alone = !all.some(a => a.id === 'taobao') && errors.taobao
-  const verify = (id: Source) => id === 'taobao' || id === 'sf' || id === 'fc' ? undefined : () => openInPage(id, '看到订单后点右上角')
+  const verify = (id: Source) => id === 'taobao' || id === 'dy' || id === 'sf' || id === 'fc' ? undefined : () => openInPage(id, '看到订单后点右上角')
   const cards = [
-    ...rest.map(a => <Trouble key={a.id} name={a.name} error={errorOf(a.id)!} onLogin={props.onLogin} onVerify={verify(a.id)} retry={() => { loadNew() }} />),
+    ...rest.map(a => <Trouble key={a.id} name={a.name} error={errorOf(a.id)!} onLogin={props.onLogin} onVerify={verify(a.id)} retry={() => { loadOne(a.id) }} />),
     lost.length > 1 ? <Fix key="net" title="没连上网络" sub={`${lost.map(a => a.name).join('、')}没更新，先看上次的`} button="再试一次" act={() => { load(true) }} />
-      : lost.length ? <Fix key="net" title={`${lost[0].name}这次没更新`} sub={errorOf(lost[0].id)!.message} button="再试一次" act={() => { load(true) }} /> : null,
+      : lost.length ? <Fix key="net" title={`${lost[0].name}这次没更新`} sub={errorOf(lost[0].id)!.message} button="再试一次" act={() => { loadOne(lost[0].id) }} /> : null,
     alone ? <Trouble key="alone" error={alone} retry={() => { load(true) }} /> : null,
   ].filter(x => x !== null && x !== undefined)
   // 直接交出一串只会画第一张

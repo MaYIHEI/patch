@@ -11,6 +11,7 @@ import type { Item } from '../parcels'
 import { personOf } from '../people'
 import { briefOrder, detailOf, hasOrder, loadOrder, seenOrder } from '../order'
 import { citiesOf, regionOf } from '../route'
+import { dyParcels, dyTrace } from '../douyin'
 import { stationOf } from '../stations'
 import { sfMan, sfParcels, sfTrace, sfTrack } from '../sf'
 import { SHOP_IDS, jdMan, jdMore, jdPhoto, orderPage, pickCode, seenTrace, shopParcels, shopTrace, stationIn, stationsRead } from '../shops'
@@ -21,6 +22,7 @@ import { OrderPage } from './OrderPage'
 import { dayOf, guessOf, momentOf, openNow, plain } from '../words'
 import { whereOf } from '../tiles'
 import { Picture, Progress, copy, putBack, showCodes, take, writeNote } from './Looks'
+import { openDyInPage } from './DouyinLogin'
 import { openInPage, openSfInPage } from './Official'
 import { Trouble } from './Trouble'
 import { unlock } from './Unlock'
@@ -133,10 +135,11 @@ export function TracePage(props: { id: string; item?: Item }) {
   const [pack, setPack] = useState<number | null>(null)
   const [road, setRoad] = useState<'reading' | 'failed' | null>(null)
   const [mark, setLocal] = useState(() => markOf(id))
-  const shop = SHOP_IDS.find(s => x?.order && s === x.shop) ?? null, no = x ? x.no : id
+  const shop = SHOP_IDS.find(s => x?.order && s === x.shop) ?? null, no = x ? x.no : id, dy = x?.shop === 'dy'
 
-  /** 在京东、拼多多、官方商城里的那一条. 合并成菜鸟、顺丰的也找得到 */
-  const ownOf = () => shop ? x : no ? shopParcels().find(p => p.no === no) : undefined
+  const bought = () => [...shopParcels(), ...dyParcels()]
+  /** 在京东、拼多多、抖音、官方商城里的那一条. 合并成菜鸟、顺丰的也找得到 */
+  const ownOf = () => shop || dy ? x : no ? bought().find(p => p.no === no) : undefined
 
   async function load(force = false) {
     setError(null)
@@ -146,6 +149,7 @@ export function TracePage(props: { id: string; item?: Item }) {
     if (x && !own && !no) return setData({ company: x.company, group: x.group, status: x.status, steps: [] })          // 淘宝没发货的
     // 官方商城发顺丰的, 顺丰里也有就直接问顺丰
     async function ofShop(p: Parcel): Promise<Trace> {
+      if (p.shop === 'dy') return dyTrace(p, force)
       const inSf = (code: string) => isStore(p.shop) && code ? sfParcels().find(q => q.no === code) : undefined
       let sf = inSf(p.no)
       if (sf) return sfTrace(sf, force)
@@ -162,7 +166,7 @@ export function TracePage(props: { id: string; item?: Item }) {
       // 时间线先显示, 要在后台打开官网才有的后到
       const more = own?.shop === 'jd' ? jdMore(own).then(m => { if (m) { setData(d => d && { ...d, ...m, track: d.track ?? m.track }); changed() } }) : undefined
       // 商城的运单号可能是刚查到的
-      const code = (own && shopParcels().find(q => q.order === own.order && !own.part)?.no) || no, inSf = sfParcels().some(q => q.no === code)
+      const code = (own && bought().find(q => q.order === own.order && !own.part)?.no) || no, inSf = sfParcels().some(q => q.no === code)
       if (t.group !== 'moving' || (t.steps.length && stage({ group: t.group, status: t.status, last: t.steps[0].text }) === 4)) (inSf ? sfMan(code) : jdMan(code)).then(m => { if (m) setData(d => d && { ...d, ...m }) }).catch(e => console.error(e))
       // 物流里没写电话时, 看菜鸟有没有单独给
       if (no && !t.post && !t.tel && t.steps.length) postOf(no).then(post => { if (post) setData(d => d && { ...d, post }) }).catch(e => console.error(e))
@@ -243,6 +247,8 @@ export function TracePage(props: { id: string; item?: Item }) {
   const share = [title, state, no && `${data?.company ?? x?.company ?? ''} ${no}`, pick && code && `取件码 ${code}`, pick && stopName, pick && address].filter(Boolean).join('\n')
   // 没有官方路线时只写经过哪些城市, 不拿连线冒充路线
   const cities = citiesOf(data?.steps ?? []).map(c => c.name.replace(/市$/, ''))
+  // 合并到菜鸟那条里的, 也可能是抖音没问成
+  const fromDy = dy || (!shop && !!error && /^抖音/.test(error.message))
   const body = (
     <Fit><VStack alignment="leading" spacing={GAP} padding={{ horizontal: SIDE, top: 6, bottom: 30 }}>
       <Card inner={18}>
@@ -276,13 +282,13 @@ export function TracePage(props: { id: string; item?: Item }) {
         spot?.text ? <Fact key="text" name="说明" text={spot.text} /> : null,
         x.sms ? <Fact key="sms" name="短信" text={x.sms} /> : null,
       ]} /> : null}
-      {error ? <Trouble name={shop || x?.shop === 'sf' ? x!.company : undefined} error={error} retry={() => again()}
-        onLogin={shop ? back(() => openInPage(shop, '看到订单后点右上角')) : x?.shop === 'sf' ? back(openSfInPage) : undefined} onVerify={shop && x ? () => openInPage(shop, '好了点右上角', orderPage(x)) : undefined} /> : null}
+      {error ? <Trouble name={fromDy ? '抖音' : shop || x?.shop === 'sf' ? x!.company : undefined} error={error} retry={() => again()}
+        onLogin={shop ? back(() => openInPage(shop, '看到订单后点右上角')) : fromDy ? back(openDyInPage) : x?.shop === 'sf' ? back(openSfInPage) : undefined} onVerify={shop && x ? () => openInPage(shop, '好了点右上角', orderPage(x)) : undefined} /> : null}
       {packs ? <Title text={`分成 ${packs.length} 个包裹`} /> : null}
       {packs ? <Stack all={packs.map((p, i) => { const row = <Piece key={String(i)} name={p.name || `包裹 ${i + 1}`} sub={[p.status, p.text, (p.steps || p.no) && (pack === i ? '下面是这个包裹的物流' : '点一下看它的物流')].filter(Boolean).join('\n')} pic={p.pic} />; return p.steps || p.no ? <Button key={String(i)} buttonStyle="plain" action={() => { openPack(i, p) }}>{row}</Button> : row })} /> : null}
       <HStack padding={{ horizontal: 4, top: 10 }} spacing={8}><Text font={FONT.big} fontWeight="bold" lineLimit={1}>{pack !== null && packs?.[pack]?.steps ? `${packs[pack].name || `包裹 ${pack + 1}`}的物流` : '物流动态'}</Text>{busy && data?.steps.length ? <ProgressView controlSize="mini" /> : null}<Spacer /><Text font={FONT.label} foregroundStyle="secondaryLabel" lineLimit={1}>{no ? data?.company ?? x?.company ?? '' : ''}</Text></HStack>
       {list.length ? <Steps key={String(pack)} steps={list} /> : <Card inner={18}>{busy && !error ? <HStack spacing={10}><ProgressView /><Text font={FONT.text} foregroundStyle="secondaryLabel">正在读物流…</Text></HStack>
-        : <Text font={FONT.text} foregroundStyle="secondaryLabel" fixedSize={{ horizontal: false, vertical: true }}>{x && now?.group === 'moving' && UNSENT.test(now.status) ? '还没发货，发货后这里会显示物流。' : shop ? '平台还没有这件的物流，下拉再查一次。' : '还没有物流信息。可能还没揽收，也可能单号不对。'}</Text>}</Card>}
+        : <Text font={FONT.text} foregroundStyle="secondaryLabel" fixedSize={{ horizontal: false, vertical: true }}>{x && now?.group === 'moving' && UNSENT.test(now.status) ? '还没发货，发货后这里会显示物流。' : shop || dy ? '平台还没有这件的物流，下拉再查一次。' : '还没有物流信息。可能还没揽收，也可能单号不对。'}</Text>}</Card>}
       <Title text={detail ? '订单' : '包裹'} more={info?.shop || (x && x.from !== 'follow' ? x.shop ? BRANDS[x.shop as Source].name : x.from === 'account' ? '淘宝和菜鸟' : '' : '')} />
       <Stack all={[
         detail ? <NavigationLink key="order" buttonStyle="plain" destination={<OrderPage detail={detail} />}>

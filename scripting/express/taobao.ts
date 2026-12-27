@@ -215,7 +215,7 @@ export type Parcel = {
   ordered?: string       // 下单时间, 没有签收时间时用
   pic?: string           // 商品图
   logo?: string          // 快递公司图标
-  shop?: 'jd' | 'pdd' | 'mi' | 'hw' | 'sf' | 'fc'      // 不是从淘宝来的
+  shop?: 'jd' | 'pdd' | 'mi' | 'hw' | 'dy' | 'sf' | 'fc'      // 不是从淘宝来的
   order?: string         // 京东、拼多多、丰巢自己的编号, 前面带来源
   link?: string          // 京东的物流页
   trade?: string         // 淘宝、天猫的订单编号
@@ -343,7 +343,7 @@ export async function identityCode(from: 'taobao' | 'cainiao'): Promise<IdInfo> 
   if (!code) {
     const parts = [r, r?.model, r?.data, r?.result].filter(o => o && typeof o === 'object')
     log(`身份码 ${from}: 没有码, 字段 ${parts.map(o => Object.keys(o).join(' ')).join(' | ')}, ${parts.map(o => `${str(o, 'errorCode', 'errCode', 'code')} ${str(o, 'errorMsg', 'errorMessage', 'message', 'msg')}`).join(' ')}`)
-    throw new ParcelError('net', '平台没给身份码，可能还没开通')
+    throw new ParcelError('net', '平台没给身份码，过一会儿再试')
   }
   const text = str(x.msgInfo, 'content')
   return {

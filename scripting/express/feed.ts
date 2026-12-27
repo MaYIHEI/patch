@@ -1,6 +1,7 @@
 // 三页共用的包裹: 从各平台读、出错、正在读都在这里, 变了就叫各页重画
 import { useEffect, useState } from 'scripting'
 import { getHomePickupsFromStore, refreshWidgetDataCacheFromStore } from './dataStore'
+import { dyAt, dyState, fillDy, loadDy } from './douyin'
 import { fcAt, fcState, loadBoxes } from './fengchao'
 import { loadUnsent } from './order'
 import { log } from './log'
@@ -9,22 +10,22 @@ import { allItems, refreshFollowed } from './parcels'
 import type { Item } from './parcels'
 import { loadBills, sfAt, sfCovers, sfParcels, sfState } from './sf'
 import { STORE_IDS } from './stores'
-import { SHOP_IDS, fillJd, fillSteps, fillStores, fillWays, loadOrders, shopAt, shopState } from './shops'
+import { SHOP_IDS, fillJd, fillSteps, fillStores, fillWays, loadOrders, shopAt, shopState, syncPdd } from './shops'
 import type { ShopId } from './shops'
 import { ParcelError, cachedParcels, fillGoods, loadParcels, loginState } from './taobao'
 import { keepPics } from './tiles'
 import { safeRefreshWidget } from './utils'
 import { loadWidgetData } from './widgetData'
 
-export type Source = 'taobao' | 'sf' | 'fc' | ShopId
-export const SOURCES: Source[] = ['taobao', 'jd', 'pdd', 'sf', 'fc', ...SHOP_IDS.filter(id => id !== 'jd' && id !== 'pdd')]
-export const stateOf = (from: Source) => from === 'taobao' ? loginState() : from === 'sf' ? sfState() : from === 'fc' ? fcState() : shopState(from)
-export const timeOf = (from: Source) => from === 'taobao' ? cachedParcels()?.t ?? 0 : from === 'sf' ? sfAt() : from === 'fc' ? fcAt() : shopAt(from)
+export type Source = 'taobao' | 'dy' | 'sf' | 'fc' | ShopId
+export const SOURCES: Source[] = ['taobao', 'jd', 'pdd', 'dy', 'sf', 'fc', ...SHOP_IDS.filter(id => id !== 'jd' && id !== 'pdd')]
+export const stateOf = (from: Source) => from === 'taobao' ? loginState() : from === 'dy' ? dyState() : from === 'sf' ? sfState() : from === 'fc' ? fcState() : shopState(from)
+export const timeOf = (from: Source) => from === 'taobao' ? cachedParcels()?.t ?? 0 : from === 'dy' ? dyAt() : from === 'sf' ? sfAt() : from === 'fc' ? fcAt() : shopAt(from)
 
 export const toError = (e: unknown) => e instanceof ParcelError ? e : new ParcelError('net', (e as Error)?.message || '没连上网络')
 
-type Feed = { items: Item[]; errors: Partial<Record<Source, ParcelError>>; loading: boolean; ready: boolean }       // ready: 存着的已经读出来了
-let feed: Feed = { items: [], errors: {}, loading: false, ready: false }
+type Feed = { items: Item[]; errors: Partial<Record<Source, ParcelError>>; loading: boolean; asking: Source[]; ready: boolean }       // asking: 正在读的几家; ready: 存着的已经读出来了
+let feed: Feed = { items: [], errors: {}, loading: false, asking: [], ready: false }
 const listeners = new Set<() => void>()
 const set = (next: Partial<Feed>) => { feed = { ...feed, ...next }; listeners.forEach(f => f()) }
 export function useFeed(): Feed {
@@ -45,7 +46,7 @@ export const follow = () => {
   const t = timeIn(SAID)
   if (t === said) return
   said = t
-  set({ errors: Object.fromEntries(Object.entries(feed.errors).filter(([id, e]) => e.kind !== 'login' && timeOf(id as Source) <= wrong)) })
+  set({ errors: Object.fromEntries(Object.entries(feed.errors).filter(([id, e]) => e && e.kind !== 'login' && timeOf(id as Source) <= wrong)) })
   reread()
 }
 let wrong = 0            // 最近一次出错的时间
@@ -55,17 +56,27 @@ export const askedAt = () => timeIn(ASKED)
 // 一件件补很慢, 不能让下拉一直转. 上一轮没补完时接在后面
 let filling: Promise<void> = Promise.resolve(), now: Promise<void> | null = null
 const again = () => { reread() }
-/** 正在读时再叫, 等那一次 */
+const ones = new Map<Source, Promise<void>>()          // 单独在读的几家
+const busy = () => set({ loading: !!now || ones.size > 0, asking: now ? SOURCES : [...ones.keys()] })
+/** 几家一起读. 正在读时再叫, 等那一次; 有单独在读的, 等它读完 */
 export function load(force = false): Promise<void> {
-  return now ??= read(force).finally(() => { now = null; set({ loading: false }) })
+  if (now) return now
+  now = Promise.all(ones.values()).then(() => read(force)).finally(() => { now = null; busy() })
+  busy()
+  return now
 }
-/** 刚登录好: 正在读的那次没有它, 要再读一次 */
-export const loadNew = () => (now ?? Promise.resolve()).then(() => load(true))
-async function read(force: boolean) {
-  const early = () => Storage.set(ASKED, Date.now() - 4 * 60_000)
+/** 只读一家, 不动别家: 刚登录好, 或者只更新这一家. 正在读的那次可能还没有它, 等完再读一次 */
+export function loadOne(id: Source): Promise<void> {
+  const p: Promise<void> = (ones.get(id) ?? now ?? Promise.resolve()).then(() => read(true, id)).finally(() => { if (ones.get(id) === p) ones.delete(id); busy() })
+  ones.set(id, p)
+  busy()
+  return p
+}
+async function read(force: boolean, only?: Source) {
+  const early = () => { if (!only) Storage.set(ASKED, Date.now() - 4 * 60_000) }, has = (id: Source) => !only || only === id
   early()
-  log(`开始更新${force ? ' (手动)' : ''}`)
-  set({ loading: true, errors: {} })
+  log(`开始更新${only ? ` ${only}` : ''}${force ? ' (手动)' : ''}`)
+  set({ errors: only ? { ...feed.errors, [only]: undefined } : {} })
   let listed = false            // 淘宝的包裹读到了. 后面查没发货的和商品图时才要验证的, 别说得像整个账号坏了
   const failed = (from: Source) => (e: unknown) => {
     wrong = Date.now()
@@ -75,19 +86,20 @@ async function read(force: boolean) {
   }
   // 各查各的, 一家出错不影响别家, 查完一家先显示一家
   await Promise.all([
-    (async () => { if (loginState() !== 'none') await loadParcels(force).then(() => { listed = true; again(); return loadUnsent(force) }).catch(failed('taobao')); await refreshFollowed(force) })().catch(failed('taobao')).then(again),
-    ...SHOP_IDS.map(id => (async () => { if (shopState(id) === 'ok') await loadOrders(id, force, again) })().catch(failed(id)).then(again)),
-    loadBills(force).catch(failed('sf')).then(again),
-    loadBoxes(force).catch(failed('fc')).then(again),
+    has('taobao') && (async () => { if (loginState() !== 'none') await loadParcels(force).then(() => { listed = true; again(); return loadUnsent(force) }).catch(failed('taobao')); await refreshFollowed(force) })().catch(failed('taobao')).then(again),
+    ...SHOP_IDS.filter(has).map(id => (async () => { if (id === 'pdd') await syncPdd(); if (shopState(id) === 'ok') await loadOrders(id, force, again) })().catch(failed(id)).then(again)),
+    has('dy') && loadDy(force).catch(failed('dy')).then(again),
+    has('sf') && loadBills(force).catch(failed('sf')).then(again),
+    has('fc') && loadBoxes(force).catch(failed('fc')).then(again),
   ])
-  if (Object.values(feed.errors).some(e => e.kind === 'net')) early()
-  else Storage.set(ASKED, Date.now())
+  if (Object.values(feed.errors).some(e => e?.kind === 'net')) early()
+  else if (!only) Storage.set(ASKED, Date.now())
   await refreshWidgetDataCacheFromStore()
   changed()
   // 商品图、京东和拼多多的物流一件件补, 补到一件就显示一件
   filling = filling.then(async () => {
-    await Promise.all([fillGoods(again).then(() => fillSteps(again)).catch(failed('taobao')), fillWays(again).catch(failed('pdd')), fillJd(again).catch(failed('jd')),
-      fillStores(STORE_IDS, sfCovers(), again, (id, e) => failed(id)(e))])
+    await Promise.all([has('taobao') && fillGoods(again).then(() => fillSteps(again)).catch(failed('taobao')), has('pdd') && fillWays(again).catch(failed('pdd')), has('jd') && fillJd(again).catch(failed('jd')), has('dy') && fillDy(again).catch(failed('dy')),
+      fillStores(STORE_IDS.filter(has), sfCovers(), again, (id, e) => failed(id)(e))])
     await refreshWidgetDataCacheFromStore()
     changed()
     const { tiles } = loadWidgetData(), fresh = await Promise.all([keepPics(tiles), keepMap(tiles.list)])

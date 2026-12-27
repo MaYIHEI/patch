@@ -1,11 +1,12 @@
 // 身份码. 码只留在内存里, 不存不记
 // - 用存着的登录直接向平台要码, 自己画
-// - 拼多多、淘宝、京东直接要不到时, 在后台打开官方的身份码网页, 把画好的条码原样拿出来
+// - 拼多多、京东直接要不到时, 在后台打开官方的身份码网页, 把画好的条码原样拿出来
 // 网址、页面上的位置和拼多多的处理来自 xianhe51920/handycode (MIT, 见 LICENSE)
 import { kdCode } from './jdexpress'
+import { authorized } from './cainiao'
 import { log, place } from './log'
-import { SHOPS, jdCookie, pddCode, openHidden, shopState } from './shops'
-import { ParcelError, UA, identityCode, loginJar, loginState } from './taobao'
+import { SHOPS, jdCookie, pddCode, pddCodeIn, openHidden, shopState } from './shops'
+import { ParcelError, identityCode, loginState } from './taobao'
 import type { IdInfo } from './taobao'
 
 export type CodeKind = 'cainiao' | 'taobao' | 'pdd' | 'jd'
@@ -13,9 +14,9 @@ type Site = { name: string; use: string; url: string; every: number; login: RegE
 export const CODES: Record<CodeKind, Site> = {
   cainiao: { name: '菜鸟', use: '菜鸟驿站', every: 10, state: loginState, login: /^$/, url: 'https://page.cainiao.com/cn-app-web/identity-code/index.html#/', image: '', phone: '', text: '' },
   taobao: {
-    name: '淘宝', use: '菜鸟驿站和淘宝合作的代收点', every: 3, state: loginState, login: /^https:\/\/(login|passport)\./,
+    name: '淘宝', use: '菜鸟驿站和淘宝合作的代收点', every: 3, state: loginState, login: /^$/,
     url: 'https://pages-fast.m.taobao.com/wow/z/uniapp/1011717/last-mile-fe/end-collect-platform/identity-code',
-    image: '[class*="identity--"] img[class*="width-origin--"],[class*="identity--"] img[class*="width-rotate--"]', phone: '[class*="identity--"] [class*="phone--"]', text: '[class*="identity--"] [class*="code--"]',
+    image: '', phone: '', text: '',
   },
   pdd: {
     name: '拼多多', use: '多多驿站和合作的代收点', every: 10, state: () => shopState('pdd'), login: SHOPS.pdd.login,
@@ -51,21 +52,14 @@ export const probeOf = (x: Pick<Site, 'image' | 'phone' | 'text'>) => `(function
   return JSON.stringify(out)
 })()`
 
-export type Code = { state: 'loading' | 'login' | 'ok' | 'failed'; image?: UIImage; phone?: string; text?: string; until?: number; info?: IdInfo; why?: string }
+/** off: 淘宝没授权, 要用户先同意 */
+export type Code = { state: 'loading' | 'login' | 'off' | 'ok' | 'failed'; image?: UIImage; phone?: string; text?: string; until?: number; info?: IdInfo; why?: string }
 type Open = { web: WebViewController | null; now: Code; closed: boolean }
 const opened: Partial<Record<CodeKind, Open>> = {}
 const listeners = new Set<() => void>()
 export const codeNow = (kind: CodeKind): Code => opened[kind]?.now ?? { state: CODES[kind].state() === 'ok' ? 'loading' : 'login' }
 export function onCode(f: () => void) { listeners.add(f); return () => { listeners.delete(f) } }
 const sleep = (ms: number) => new Promise<void>(ok => { setTimeout(ok, ms) })
-
-async function openTaobaoHidden(url: string) {
-  const web = new WebViewController({ ephemeral: true, settings: { customUserAgent: UA, inactiveSchedulingPolicy: 'none' } } as any)
-  web.shouldAllowRequest = async r => /^(https?|about|data|blob):/i.test(r.url)
-  for (const [name, value] of Object.entries(loginJar())) await web.setCookie({ name, value, domain: '.taobao.com', path: '/', isSecure: true, isHTTPOnly: false, isSessionOnly: true })
-  web.loadURL(url)
-  return web
-}
 
 /** 直接向平台要码, 到时间换新的. 返回 false 是要不到, 可以换网页试 */
 async function direct(kind: CodeKind, me: Open, set: (now: Code) => void): Promise<boolean> {
@@ -76,8 +70,15 @@ async function direct(kind: CodeKind, me: Open, set: (now: Code) => void): Promi
       log(`身份码 ${kind}: ${(e as Error).message}`)
       if (kind === 'jd') return false
       if (e instanceof ParcelError && e.kind === 'login') { set({ state: 'login' }); return true }
-      if (kind === 'taobao') return false
-      set({ state: 'failed', why: (e as Error).message })
+      let why = (e as Error).message
+      // 没给码时看一眼是不是没授权. 是就停下等用户点, 不再去要
+      if (kind === 'taobao' && e instanceof ParcelError && e.kind === 'net') {
+        const on = await authorized().catch(() => null)
+        if (me.closed) return true
+        if (on === false) { log(`身份码 ${kind}: 没授权`); set({ state: 'off' }); return true }
+        why = on ? '已经授权，但平台这次没给码，过一会儿再试' : '平台没给码，也没查到有没有授权，稍后再试'
+      }
+      set({ state: 'failed', why })
       return true
     }
     if (me.closed) return true
@@ -100,10 +101,10 @@ export async function startCode(kind: CodeKind) {
   set(me.now)
   if (await direct(kind, me, set)) return
   if (me.closed) return
-  if (kind === 'cainiao') return
+  if (kind === 'cainiao' || kind === 'taobao') return
   log(`身份码 ${kind}: 改用隐藏的官方页面`)
   try {
-    const web = await (kind === 'taobao' ? openTaobaoHidden(site.url) : openHidden(kind, site.url))
+    const { web, extra } = await openHidden(kind, site.url)
     if (me.closed) return web.dispose()
     me.web = web
     let last = '', atLogin = 0
@@ -114,7 +115,12 @@ export async function startCode(kind: CodeKind) {
       if (me.closed) return
       atLogin = got?.login || site.login.test(web.url ?? '') ? atLogin + 1 : 0
       if (atLogin > 5) { log(`身份码 ${kind}: 官方页面要登录, 停在 ${place(web.url ?? '')}`); stopCode(kind); opened[kind] = { ...me, web: null, now: { state: 'login' } }; listeners.forEach(f => f()); return }
-      if (got?.image && got.image !== last) {
+      const code = kind === 'pdd' ? pddCodeIn(extra) : null
+      if (code) {
+        if (!last) log(`身份码 ${kind}: 从官方页面拿到了`)
+        if (code.code !== last) set({ state: 'ok', text: code.code, phone: code.phone, until: Date.now() + code.seconds * 1000 })
+        last = code.code
+      } else if (got?.image && got.image !== last) {
         const data = Data.fromBase64String(got.image.slice(got.image.indexOf(',') + 1)), image = data && UIImage.fromData(data)
         if (!image) throw new Error('条码图片打不开')
         if (!last) log(`身份码 ${kind}: 从官方页面拿到了`)
@@ -125,7 +131,8 @@ export async function startCode(kind: CodeKind) {
     }
   } catch (e) {
     console.error(e)
-    log(`身份码 ${kind}: ${(e as Error).message}, 停在 ${place(me.web?.url ?? '')}`)
+    const saw = String(await me.web?.evaluateJavaScript<any>(`return ['identification-code-generating', 'identification-code-img', 'identification-code-content-code', 'guide-bind-phone-wrapper'].filter(function(c){ return document.querySelector('.' + c) }).join(' ')`).catch(() => '') ?? '')
+    log(`身份码 ${kind}: ${(e as Error).message}, 停在 ${place(me.web?.url ?? '')}${saw && `, 页面上有 ${saw}`}`)
     if (!me.closed) { me.web?.dispose(); me.web = null; me.closed = true; set({ state: 'failed' }) }
   }
 }
@@ -136,4 +143,6 @@ export function stopCode(kind: CodeKind) {
   x.web?.dispose()
   delete opened[kind]
 }
+/** 正看着身份码时重新要一次. 没在看就不要 */
+export const retryCode = (kind: CodeKind) => { if (opened[kind]) { stopCode(kind); startCode(kind) } }
 export const stopCodes = () => CODE_KINDS.forEach(stopCode)

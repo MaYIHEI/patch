@@ -1,4 +1,5 @@
 // 桌面小组件用的每一件: 走到哪、最近三条物流、从哪到哪. 只存在脚本自己的存储里, 不进首页公共区
+import { dyState } from './douyin'
 import { fcState } from './fengchao'
 import { statsOf } from './history'
 import { STAGES, keyOf, stage, timeMs } from './parcels'
@@ -64,7 +65,7 @@ export function tilesOf(all: Item[]): Tiles {
   const list = all.filter(x => x.group !== 'done').map(tileOf).sort((a, b) => a.part - b.part || (a.part ? (b.t ?? 0) - (a.t ?? 0) : (a.t ?? Infinity) - (b.t ?? Infinity) || 0))
   const ended = (x: Item) => x.pickedAt ?? timeMs(x.time || x.ordered) ?? 0
   return {
-    list, month: statsOf(stationName).month, relogin: [loginState(), sfState(), fcState(), ...SHOP_IDS.map(id => refused(id) ? 'expired' : shopState(id))].filter(s => s === 'expired').length,
+    list, month: statsOf(stationName).month, relogin: [loginState(), dyState(), sfState(), fcState(), ...SHOP_IDS.map(id => refused(id) ? 'expired' : shopState(id))].filter(s => s === 'expired').length,
     done: all.filter(x => x.group === 'done').sort((a, b) => ended(b) - ended(a)).slice(0, 8).map(x => ({ name: nameOf(x), place: x.station ? stationName(x.station) : x.status, t: ended(x) || undefined, pic: x.pic ?? x.logo })),
   }
 }

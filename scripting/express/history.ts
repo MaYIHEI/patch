@@ -13,7 +13,7 @@ const log = () => AppStorage.get<Log>(KEY) ?? {}
 export const sourceOf = (x: Item) => x.from === 'sms' ? 'sms' : x.from === 'follow' ? 'follow' : x.shop ?? 'taobao'
 /** 同一件合并了几家的, 每一家都算 */
 export const sourcesOf = (x: Item): string[] => x.sources ?? [sourceOf(x)]
-export const SOURCE_NAMES: Record<string, string> = { taobao: '淘宝', jd: '京东', pdd: '拼多多', mi: '小米商城', hw: '华为商城', sf: '顺丰', fc: '丰巢', follow: '关注的', sms: '短信' }
+export const SOURCE_NAMES: Record<string, string> = { taobao: '淘宝', jd: '京东', pdd: '拼多多', dy: '抖音商城', mi: '小米商城', hw: '华为商城', sf: '顺丰', fc: '丰巢', follow: '关注的', sms: '短信' }
 
 export function record(items: Item[]) {
   const old = log(), next: Log = { ...old }, here = new Set<string>()

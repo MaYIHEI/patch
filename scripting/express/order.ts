@@ -3,6 +3,7 @@
 // - 淘宝、天猫直接问官方订单详情页用的接口
 // - 没有订单的件显示运单信息: 寄件人、收件人、重量、时间
 // - 收货人、电话、地址只放内存, 不存不记
+import { dyOrder, dyTo } from './douyin'
 import { kdRaws } from './jdexpress'
 import { sfBill, sfParcels } from './sf'
 import { BILLS_KEY, directDetail, directOrder, eraOf, holder, jdTime, loadKd, orderShape, readOrder } from './shops'
@@ -196,7 +197,7 @@ const notes: Partial<Record<ShopId, string>> = {}      // 排查用, 只有各�
 const notesOf: Record<string, string> = {}
 export const orderReport = () => Object.entries({ ...notes, ...notesOf }).map(([id, n]) => `订单信息 ${id}: ${n}`).join('\n')
 /** 京东列表里只有运单号的件不是京东订单, 没有详情. 只在拼多多驿站里的也没有 */
-export const hasOrder = (x?: Parcel): x is Parcel => !!x?.order && x.order !== `jd:${x.no}` && (/^jd:\d+$/.test(x.order) || /^(pdd|mi|hw):./.test(x.order))
+export const hasOrder = (x?: Parcel): x is Parcel => !!x?.order && x.order !== `jd:${x.no}` && (/^jd:\d+$/.test(x.order) || /^(pdd|mi|hw|dy):./.test(x.order))
 
 /** 这一件能看什么: 商城的订单、淘宝的订单, 都没有时看运单 */
 export type Detail = { key: string; title: string; x: Parcel; trade?: string }
@@ -358,16 +359,17 @@ export function loadDetail(d: Detail, force = false): Promise<OrderInfo> {
   const old = !force && d.key === d.x.order && d.x.group === 'done' ? saved()[d.key] : undefined
   if (old?.goods.length && old.rows.length) return Promise.resolve(old)
   const from = eraOf(d.x.shop as ShopId)
-  const p = (d.trade ? askTaobao(d) : d.key.startsWith('bill:') ? askBill(d.x) : askOrder(d.x)).then(data => { if (eraOf(d.x.shop as ShopId) !== from) return data; if (!data.part) seen.set(d.key, { t: Date.now(), data }); if (d.key === d.x.order && d.x.group === 'done' && data.prices.length) keepBill(d.key, data); return data }).finally(() => asking.delete(d.key))
+  const p = (d.trade ? askTaobao(d) : d.key.startsWith('bill:') ? askBill(d.x) : askOrder(d.x)).then(data => { if (eraOf(d.x.shop as ShopId) !== from) return data; if (!data.part) seen.set(d.key, { t: Date.now(), data }); if (d.key === d.x.order && d.x.group === 'done' && data.prices.length && d.x.shop !== 'dy') keepBill(d.key, data); return data }).finally(() => asking.delete(d.key))
   asking.set(d.key, p)
   return p
 }
 /** 收货人能不能点一下再查 */
-export const canAskTo = (d: Detail, data: OrderInfo) => (!!d.trade && !!d.x.no) || (d.key.startsWith('pdd:') && !!d.x.no) || (d.key.startsWith('jd:') && (!data.noTo || !!d.x.no))
+export const canAskTo = (d: Detail, data: OrderInfo) => (!!d.trade && !!d.x.no) || (d.key.startsWith('pdd:') && !!d.x.no) || (d.key.startsWith('dy:') && !/待发货|等待发货/.test(d.x.status)) || (d.key.startsWith('jd:') && (!data.noTo || !!d.x.no))
 /** 用户点了才查收货人: 先问快递公司, 京东没有的再看官方页面上写的. 只放内存 */
 export async function loadTo(d: Detail): Promise<OrderInfo['to']> {
   const x = d.x, read = (text: string) => pageOrder(text)?.to
-  let to = x.no ? (await askBill(x).catch(() => null))?.to : undefined, polls = 0
+  let to = d.key.startsWith('dy:') ? await dyTo(x) : undefined, polls = 0
+  if (!to && x.no) to = (await askBill(x).catch(() => null))?.to
   if (!to && d.key.startsWith('jd:') && !seenOrder(d.key)?.noTo) to = (await readOrder<{ to: OrderInfo['to'] }>(x, (_, text) => {
     const got = read(text)
     if (text) polls++
@@ -380,6 +382,7 @@ export async function loadTo(d: Detail): Promise<OrderInfo['to']> {
 }
 export const loadOrder = (x: Parcel, force = false) => loadDetail({ key: x.order!, title: '', x }, force)
 async function askOrder(x: Parcel): Promise<OrderInfo> {
+  if (x.shop === 'dy') return dyOrder(x)
   const id = x.shop as ShopId
   const read = READ[id] ?? (() => null)
   let data = isStore(id) ? await directOrder(id, x.order!.slice(3)).then(r => read([r])).catch(() => null) : null

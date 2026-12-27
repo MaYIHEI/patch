@@ -26,7 +26,9 @@ export function Face(props: { avatar: Avatar; size: number; mood?: Mood; live?: 
     <ZStack frame={{ width: size, height: size }} overlay={props.on ? <Circle stroke={{ shapeStyle: 'label', strokeStyle: { lineWidth: 3 } }} padding={-4} /> : undefined}>
       {photo ? <Image image={photo} resizable scaleToFill frame={{ width: size, height: size }} clipShape="circle" />
         : <Circle fill={a.color as Color} />}
-      {photo ? null : drawn ? <SVG code={figure(a.id, mood, shut)} resizable frame={{ width: size, height: size }} />
+      {photo ? null : drawn ? <ZStack>{/* 睁眼闭眼两张都放着, 只换透明度: 换图会空一下 */}
+          {(live ? [false, true] : [false]).map(x => <SVG key={String(x)} code={figure(a.id, mood, x)} resizable frame={{ width: size, height: size }} opacity={x === shut ? 1 : 0} />)}
+        </ZStack>
         : <Text font={size * (/^[\u4e00-\u9fff]{2}$/.test(a.text ?? '') ? 0.34 : 0.46)} fontWeight="bold" fontDesign="rounded" foregroundStyle={bright(a.color) > 0.75 ? 'black' : 'white'} lineLimit={1} minScaleFactor={0.5}>{a.text ?? ''}</Text>}
     </ZStack>
   )

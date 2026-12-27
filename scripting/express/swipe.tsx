@@ -78,6 +78,8 @@ type Hand = { move: (pull: number) => void }
 function Drops(props: { all: Do[]; hand: Hand; hot: boolean; gone: boolean; run: (x: Do) => void }) {
   const { all, hot, gone } = props, room = wideOf(all.length), [pull, setPull] = useState(LIVE ? 0 : room)
   props.hand.move = setPull
+  // 没拉开时什么也看不见, 不画. 长列表里每行都带着一份
+  if (pull <= 0) return <ZStack frame={{ width: room, height: D }} />
   return (
     <ZStack alignment="leading" frame={{ width: room, height: D, alignment: 'leading' }}>
       {all.map((x, i) => {

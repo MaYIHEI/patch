@@ -1,4 +1,5 @@
 // 小组件刷新时顺便查一次包裹. 只查不用打开网页的
+import { fillDy, loadDy } from './douyin'
 import { loadBoxes } from './fengchao'
 import { refreshWidgetDataCacheFromStore } from './dataStore'
 import { loadUnsent } from './order'
@@ -24,8 +25,8 @@ export async function lookNow(force = true, wait = 10_000) {
   Storage.set(KEY, Date.now() - (again ? 0 : full - RETRY))
   Storage.set(AGAIN, !again)
   const after = (list: Promise<unknown> | null, work: () => Promise<unknown>) => Promise.resolve(list).then(work, work)
-  const tb = loginState() === 'ok' ? loadParcels(force).then(() => loadUnsent(force)) : null, quick = loadQuick(force)
-  const lists = Promise.allSettled([tb, loadBills(force), loadBoxes(force), quick.jd, quick.pdd, ...quick.stores]).then(async all => {
+  const tb = loginState() === 'ok' ? loadParcels(force).then(() => loadUnsent(force)) : null, quick = loadQuick(force), dy = loadDy(force, true)
+  const lists = Promise.allSettled([tb, loadBills(force), loadBoxes(force), dy, quick.jd, quick.pdd, ...quick.stores]).then(async all => {
     // 要重新登录、安全验证、被限流的, 再查也没用
     if (!all.some(r => r.status === 'rejected' && !['login', 'verify', 'busy'].includes(r.reason?.kind))) { Storage.set(KEY, Date.now()); Storage.set(AGAIN, false) }
     await refreshWidgetDataCacheFromStore(true)          // 后面可能被系统停掉, 先存一次
@@ -37,7 +38,7 @@ export async function lookNow(force = true, wait = 10_000) {
   const work = Promise.allSettled([
     pics(), lists.then(pics), refreshFollowed(force, true),
     after(tb, () => refreshFollowed(force, false).catch(quiet).then(() => fillGoods(quiet)).then(() => refreshWidgetDataCacheFromStore(true)).then(pics)),
-    after(quick.pdd, () => fillWays(quiet, false, ttl)), after(quick.jd, () => fillJd(quiet, false, ttl)),
+    after(quick.pdd, () => fillWays(quiet, false, ttl)), after(quick.jd, () => fillJd(quiet, false, ttl)), after(dy, () => fillDy(quiet)),
     ...STORE_IDS.map((id, i) => after(quick.stores[i], () => fillStores([id], sfCovers(), quiet, quiet, false, ttl))),
   ])
   await Promise.race([work, new Promise<void>(ok => { setTimeout(ok, wait) })])

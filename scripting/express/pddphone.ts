@@ -3,32 +3,37 @@
 import { pddPhones, open, stuck, until } from './shops'
 import type { Web } from './shops'
 import { ParcelError } from './taobao'
+import { log } from './log'
 
 export type PddPhone = { phone: string; name: string; common: boolean; shared: boolean }      // shared: 还被别的拼多多账号绑着
 export const PDD_PHONES = 'https://mobile.yangkeduo.com/mdkd/cellPhoneList'
 const sleep = (ms: number) => new Promise<void>(ok => { setTimeout(ok, ms) })
-const LIST = `if (window.__old || !document.querySelector('.cell-phone-list-info')) return ''
-  var t = function(e, q){ var n = e.querySelector(q); return n ? n.innerText.trim() : '' }
+// 后台的网页没有尺寸, innerText 读到的全是空的, 所以都用 textContent
+// 列表是服务器画好送来的, 字先出来, 按钮要等 React 接上才有反应, 接上的元素带 __react 开头的属性
+const LIST = `var top = document.querySelector('.cell-phone-list-info'); if (window.__old || !top || !Object.keys(top).some(function(k){ return k.indexOf('__react') === 0 })) return ''
+  var t = function(e, q){ var n = e.querySelector(q); return n ? n.textContent.trim() : '' }
   return JSON.stringify([].map.call(document.querySelectorAll('.cell-phone-list-item'), function(e){ return { phone: t(e, '.cell-phone-list-item-label-value'), name: t(e, '.cell-phone-list-item-label-tag'), common: !!e.querySelector('.selected'), shared: !!e.querySelector('.bind-other-account') } }))`
 /** 点写着这几个字的那个, 有好几个时点最后弹出来的 */
-const press = (words: string[]) => `var all = [].filter.call(document.querySelectorAll('div,span,button'), function(e){ return ${JSON.stringify(words)}.indexOf(e.innerText.trim()) >= 0 && e.getBoundingClientRect().height > 0 && ![].some.call(e.children, function(c){ return c.innerText && c.innerText.trim() === e.innerText.trim() }) })
+const press = (words: string[]) => `var all = [].filter.call(document.querySelectorAll('div,span,button'), function(e){ return ${JSON.stringify(words)}.indexOf(e.textContent.trim()) >= 0 && e.getClientRects().length > 0 && ![].some.call(e.children, function(c){ return c.textContent && c.textContent.trim() === e.textContent.trim() }) })
   var b = all[all.length - 1]; if (!b) return false; b.click(); return true`
 /** 网页用 React, 直接改 value 它不知道, 要走原生的 setter 再发 input */
 const fill = (hint: string, text: string) => `var all = [].filter.call(document.querySelectorAll('input'), function(e){ return e.placeholder.indexOf(${JSON.stringify(hint)}) >= 0 }), e = all[all.length - 1]; if (!e) return false
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ${JSON.stringify(text)}); e.dispatchEvent(new Event('input', { bubbles: true })); return true`
 const AGREE = `var all = document.querySelectorAll('[class*="contract-icon"]'), e = all[all.length - 1]; if (!e) return false; e.click(); return true`
 
-/** 点列表里第 i 个号码的按钮. 先核对号码, 对不上就不点, 免得解绑错 */
-const inRow = (i: number, phone: string, words: string[]) => `var e = document.querySelectorAll('.cell-phone-list-item')[${i}], n = e && e.querySelector('.cell-phone-list-item-label-value')
-  if (!n || n.innerText.trim() !== ${JSON.stringify(phone)}) return false
-  var b = [].filter.call(e.querySelectorAll('span'), function(s){ return ${JSON.stringify(words)}.indexOf(s.innerText.trim()) >= 0 })[0]; if (!b) return false; b.click(); return true`
+/** 点这个号码那一行的按钮. 按前三位和后四位认, 中间怎么遮、排第几都不管; 对不上就不点, 免得解绑错. 有两行一样时才看是第几个 */
+const inRow = (i: number, phone: string, words: string[]) => `var want = ${JSON.stringify(phone.replace(/\D/g, ''))}, all = [].slice.call(document.querySelectorAll('.cell-phone-list-item'))
+  var same = all.filter(function(r){ var n = r.querySelector('.cell-phone-list-item-label-value'), t = n ? n.textContent.replace(/\\D/g, '') : ''; return t.length >= 7 && want.length >= 7 && t.slice(0, 3) === want.slice(0, 3) && t.slice(-4) === want.slice(-4) })
+  var e = same.length === 1 ? same[0] : same.indexOf(all[${i}]) >= 0 ? all[${i}] : null; if (!e) return false
+  var b = [].filter.call(e.querySelectorAll('span'), function(s){ return ${JSON.stringify(words)}.indexOf(s.textContent.trim()) >= 0 })[0]; if (!b) return false; b.click(); return true`
 
 /** 打开着的一页, 用完要 close */
 export class PddPhones {
   private room: Web | null = null
   private closed = false
   private agreed = false
-  private run = (js: string) => this.now().web.evaluateJavaScript<any>(js).catch(() => null)
+  private wrong = ''
+  private run = (js: string) => this.now().web.evaluateJavaScript<any>(js).catch(e => { this.wrong = String((e as Error)?.message ?? e); return null })
   close() { this.closed = true; this.room?.web.dispose(); this.room = null }
 
   async list(): Promise<PddPhone[]> { return await pddPhones() ?? this.page() }
@@ -59,8 +64,12 @@ export class PddPhones {
   }
   private async step(js: string) {
     this.now()
+    this.wrong = ''
     // 弹窗出来要一点时间
     for (let i = 0; i < 12; i++) { if (await this.run(js)) return; await sleep(250) }
+    const seen = await this.run(`return [].map.call(document.querySelectorAll('[class*="modal-warp"]'), function(e){ return e.textContent }).join(' / ').slice(0, 150)`), wrong = this.wrong
+    const rows = await this.run(`return document.querySelectorAll('.cell-phone-list-item').length`)          // 里面有家人的称呼, 只记几行
+    log(`拼多多号码: 没找到要点的地方, 弹窗 ${seen || '没有'}, 找的是 ${js.match(/\["[^\]]*"\]/)?.[0] ?? '输入框'}, 列表 ${rows || 0} 行${wrong && `, 出错 ${wrong}`}`)
     throw new ParcelError('net', '拼多多的页面变了，没找到要点的地方')
   }
   /** 做一步, 等这个接口的回应. 没成功时用拼多多自己说的原因 */
@@ -70,9 +79,14 @@ export class PddPhones {
     await this.step(js)
     for (let i = 0; i < 60; i++) {
       const r = extra.find(r => url.test(String(r?.__url)))
-      if (r) { if (ok(r)) return; throw new ParcelError('net', String(r.error_msg || r.errorMsg || '拼多多没办成，稍后再试')) }
+      if (r) {
+        if (ok(r)) return
+        log(`拼多多号码: ${url.source} 没成功, ${r.error_code ?? ''} ${r.error_msg ?? r.errorMsg ?? `字段 ${Object.keys(r).join(' ')}`}`)
+        throw new ParcelError('net', String(r.error_msg || r.errorMsg || '拼多多没办成，稍后再试'))
+      }
       await sleep(250)
     }
+    log(`拼多多号码: ${url.source} 等了 15 秒没有回应`)
     throw await stuck('pdd', this.now().web, '拼多多没有回应')
   }
 

@@ -1,6 +1,7 @@
-// 把淘宝、京东、拼多多、官方商城、顺丰、丰巢的包裹、关注的单号、短信取件码合成一份, 同一件只留一条
+// 把淘宝、京东、拼多多、官方商城、抖音、顺丰、丰巢的包裹、关注的单号、短信取件码合成一份, 同一件只留一条
 import { ParcelError, UNSENT, cachedParcels, loadTrace, loginState, parcelsWithGoods } from './taobao'
 import type { Parcel, Trace } from './taobao'
+import { dyAt, dyParcels, dyState } from './douyin'
 import { fcAt, fcParcels, fcState } from './fengchao'
 import { sfAt, sfOwn, sfParcels, sfState } from './sf'
 import { SHOP_IDS, groupBy, kdTrace, pickCode, refused, shopAt, shopParcels, shopState, stationIn } from './shops'
@@ -62,7 +63,7 @@ export function allItems(sms: PickupInfo[]): Item[] {
   const all = book()
   const items: Item[] = parcelsWithGoods().map(x => ({ ...x, from: 'account' }))
   // 菜鸟按手机号收集, 京东和拼多多寄来的里面也可能有, 京东和拼多多也会发顺丰. 同一件只留一条, 缺的互相补
-  const shops = shopParcels()
+  const shops = [...shopParcels(), ...dyParcels()]
   // 淘宝、顺丰登录过期后, 存着的状态不会再变, 不能盖住别家的. 到站了的, 说不清谁新就还算到站
   const stale = new Set(loginState() === 'ok' ? [] : items), renew = (twin: Item, x: Parcel) => { if ((stale.has(twin) || (twin.shop === 'sf' && sfState() !== 'ok')) && twin.group !== 'done' && !(twin.group === 'pickup' && (x.group === 'moving' ? !(timeMs(x.time) && timeMs(twin.time)) : x.group === 'done' && left(x))) && x.last && !(timeMs(x.time)! < timeMs(twin.time)!)) Object.assign(twin, { group: x.group, status: x.status, last: x.last, time: x.time, eta: x.eta, code: x.code ?? twin.code, station: x.station ?? twin.station }) }
   for (const x of [...shops, ...sfParcels()]) {
@@ -182,7 +183,7 @@ export async function refreshFollowed(force = false, direct?: boolean) {
 export function readAt(): number | undefined {
   const tb = cachedParcels(), shops = shopParcels(), mine = Object.values(book()).filter(m => m.follow)
   const all: [string, number, Parcel[]][] = [
-    [loginState(), tb?.t ?? 0, tb?.items ?? []], [sfState(), sfAt(), sfParcels()], [fcState(), fcAt(), fcParcels()],
+    [loginState(), tb?.t ?? 0, tb?.items ?? []], [dyState(), dyAt(), dyParcels()], [sfState(), sfAt(), sfParcels()], [fcState(), fcAt(), fcParcels()],
     ...SHOP_IDS.map((id): [string, number, Parcel[]] => [refused(id) ? 'expired' : shopState(id), shopAt(id), shops.filter(x => x.shop === id)]),
     ['ok', Math.max(0, ...mine.map(m => m.t ?? 0)), mine.flatMap(m => m.seen ?? [])],
   ]

@@ -7,13 +7,20 @@ import { log } from './log'
 import { ParcelError, UA } from './taobao'
 
 export type Cookies = { name: string; value: string; domain: string }[]
+/** 拼多多顺便给了新的登录, 由 shops.ts 存下. sent 是这次发出去的那份 */
+export const pddFresh = { save: (_token: string, _sent: string) => {} }
+const tokenOf = (cookies: Cookies) => cookies.find(c => c.name === 'PDDAccessToken')?.value ?? ''
+function seeToken(res: any, cookies: Cookies) {
+  const sent = tokenOf(cookies), got = tokenOf((res.cookies ?? []).filter((c: any) => /(^|\.)yangkeduo\.com$/.test(c.domain) && !(c.expiresDate && new Date(c.expiresDate).getTime() < Date.now())))
+  if (sent && got.length > 20 && got !== sent) pddFresh.save(got, sent)
+}
 const s = (v: unknown) => typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : ''
 /** 只带那个网站自己的 Cookie */
 export const cookieFor = (host: string, all: Cookies) => all.filter(c => { const d = c.domain.replace(/^\./, ''); return host === d || host.endsWith(`.${d}`) }).map(c => `${c.name}=${c.value}`).join('; ')
 
 /** 排查用: 每个接口上次的结果 */
 const said: Record<string, string> = {}, tally: Record<string, string> = {}, asked: Record<string, number> = {}          // 每次的结果, 看是一直不给还是问多了才不给
-export const directReport = (id: 'jd' | 'pdd') => Object.entries(said).filter(([k]) => k.startsWith(`${id}:`)).map(([k, v]) => `直连 ${k.slice(id.length + 1)}: ${v}${tally[k] ? `, 每次:${tally[k]}` : ''}`).join('\n')
+export const directReport = (id: 'jd' | 'pdd' | 'dy') => Object.entries(said).filter(([k]) => k.startsWith(`${id}:`)).map(([k, v]) => `直连 ${k.slice(id.length + 1)}: ${v}${tally[k] ? `, 每次:${tally[k]}` : ''}`).join('\n')
 /** 整个接口被拒后十分钟内不再问, 免得一直碰. 存在本机, 重开脚本也算. 只是这一单没有的不算 */
 const REST = 10 * 60_000
 const REFUSED_KEY = 'express.refused'
@@ -22,7 +29,8 @@ const refused = () => AppStorage.get<Record<string, number>>(REFUSED_KEY) ?? {}
 const gens: Record<string, number> = {}             // 登录变了, 旧的结果不再算数
 /** 只清这一家的, 别家的停顿还算 */
 export const forgetDirect = (id: string) => { gens[id] = (gens[id] ?? 0) + 1; AppStorage.set(REFUSED_KEY, Object.fromEntries(Object.entries(refused()).filter(([k]) => !k.startsWith(`${id}:`)))) }
-async function ask(key: string, work: () => Promise<{ data: any; why: string; no?: boolean; mark?: string }>): Promise<any> {
+/** 问一次接口, 记下结果 */
+export async function askOnce(key: string, work: () => Promise<{ data: any; why: string; no?: boolean; mark?: string }>): Promise<any> {
   if (Date.now() - (refused()[key] ?? 0) < REST) { said[key] ??= '十分钟内被拒过, 这次没问'; log(`${key}: 十分钟内被拒过, 没问`); return null }
   const id = key.split(':')[0], from = gens[id], gap = asked[key] ? `${Math.round((Date.now() - asked[key]) / 1000)}秒后` : ''
   asked[key] = Date.now()
@@ -44,7 +52,7 @@ const PLACE = { latitude: '', longitude: '', sdkToken: '', realLatitude: 0, real
 /** 官方页面也是从 Cookie 里读这个编号, 没有就写 unknown */
 const visitor = (cookies: Cookies) => cookies.find(c => c.name === '__jda')?.value.split('.')[1] || 'unknown'
 /** one: 只问某一页或某个包裹, 没给也不影响别的 */
-const jd = (cookies: Cookies, fn: string, body: object, one = false) => ask(`jd:${fn}`, async () => {
+const jd = (cookies: Cookies, fn: string, body: object, one = false) => askOnce(`jd:${fn}`, async () => {
   const form = { body: JSON.stringify({ ...TENANT, ...body }), t: Date.now(), client: 'mSite', clientVersion: VERSION, build: '30636', loginType: 2, isBackground: 'N', lang: 'zh_CN', networkType: 'unknown',
     uemps: '0-0-999', xAPIClientLanguage: 'zh_CN', xAPIRegion: 'CN', xAPITz: 'Asia/Shanghai', xAPIClientMode: '0', xAPICurrency: 'CNY', xAPIDevice: '1', xAPILockdownMode: '0', xAPINeoType: '999', xAPIOSName: 'iphone', xAPITaroBizVersion: BUILD, openudid: visitor(cookies), uuid: visitor(cookies), xAPIUserTags: '0',
     screen: `${Math.round(Device.screen.height)}*${Math.round(Device.screen.width)}`, osVersion: UA.match(/OS (\d+_\d+)/)![1].replace('_', '.'), xAPIScval2: 'wx', area: '0_0_0_0' }
@@ -87,17 +95,19 @@ export function jsonAfter(html: string, mark: RegExp): any {
 }
 const headers = (cookies: Cookies, path: string) => ({ 'User-Agent': UA, Referer: `${PDD}${path}`, Cookie: cookieFor('mobile.yangkeduo.com', cookies) })
 /** 官方页面里写着的数据. ok 看里面有没有要的 */
-export const pddPage = (cookies: Cookies, path: string, ok: (r: any) => boolean) => ask(`pdd:${path.replace(/^\/|\?.*/g, '')}`, async () => {
+export const pddPage = (cookies: Cookies, path: string, ok: (r: any) => boolean) => askOnce(`pdd:${path.replace(/^\/|\?.*/g, '')}`, async () => {
   const res = await fetch(`${PDD}${path}`, { timeout: 12, headers: headers(cookies, '/') } as any), html = await res.text()
+  seeToken(res, cookies)
   const r = jsonAfter(html, /window\.rawData\s*=/) ?? jsonAfter(html, /id="__NEXT_DATA__"/)?.props?.pageProps?.initialState ?? null
   return { data: r && ok(r) ? r : null, no: !r, why: `没给, ${res.status}, ${r ? `里面: ${Object.keys(r).join(' ')}` : '页面里没写数据'}` }
 })
 /** 官方接口. 没给时 error_code 是原因 */
-export const pddAsk = (cookies: Cookies, path: string, body: object, ok: (r: any) => boolean, get = false) => ask(`pdd:${path}`, async () => {
+export const pddAsk = (cookies: Cookies, path: string, body: object, ok: (r: any) => boolean, get = false) => askOnce(`pdd:${path}`, async () => {
   const query = get ? Object.entries(body).filter(([, v]) => v !== undefined).map(([k, v]) => `&${k}=${encodeURIComponent(String(v))}`).join('') : ''
   const res = await fetch(`${PDD}/proxy/api/api/${path}?pdduid=${cookies.find(c => c.name === 'pdd_user_id')?.value ?? 0}${query}`, {
-    method: get ? 'GET' : 'POST', timeout: 12, headers: { ...headers(cookies, '/orders.html'), Origin: PDD, 'Content-Type': 'application/json;charset=UTF-8', AccessToken: cookies.find(c => c.name === 'PDDAccessToken')?.value ?? '' }, ...(get ? {} : { body: JSON.stringify(body) }),
+    method: get ? 'GET' : 'POST', timeout: 12, headers: { ...headers(cookies, '/orders.html'), Origin: PDD, 'Content-Type': 'application/json;charset=UTF-8', AccessToken: tokenOf(cookies) }, ...(get ? {} : { body: JSON.stringify(body) }),
   } as any)
+  seeToken(res, cookies)
   let r: any = null
   try { r = JSON.parse(await res.text()) } catch { /* 不是数据就是没给 */ }
   const code = s(r?.error_code) || s(r?.errorCode)

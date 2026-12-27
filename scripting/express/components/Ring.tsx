@@ -1,15 +1,17 @@
 // 我的页最上面: 头像外面三圈小圆点一直在转, 外圈的圆点轮流鼓成各家图标, 跟着环一起走, 把旁边的点挤开, 再缩回圆点.
 // 整个环由系统逐帧重画, 每一帧只由时间算出来, 不经过界面更新
-import { Capsule, Text, TimelineCanvas, ZStack, useState } from 'scripting'
+import { Capsule, Text, TimelineCanvas, useRef, useState } from 'scripting'
 import { iconOf } from '../accounts'
 import type { Account } from '../accounts'
 import type { Avatar, Mood } from '../avatar'
 import { STATE } from '../design'
+import { FACE, RING, at } from '../sink'
 import { Face } from './Logo'
+import { Hero, useSunk } from './Sink'
+import type { Sink } from './Sink'
 
 type Ctx = any
-const RING = 284
-const C = RING / 2, TAU = Math.PI * 2, FACE = 104
+const C = RING / 2, TAU = Math.PI * 2
 /** 每圈几颗, 从外到里: 半径, 点的半径, 错开半格 */
 const N = 24, RINGS = [{ r: 104, dot: 6.6, off: 0 }, { r: 86, dot: 4.8, off: 0.5 }, { r: 69.5, dot: 3.3, off: 0 }]
 /** 转一圈几秒; 一家从鼓起来到缩完; 什么时候开始缩, 缩多久; 图标半径; 下一家隔几颗 */
@@ -25,9 +27,9 @@ const spring = (t: number, response: number, damping: number) => {
 }
 const clamp = (v: number) => Math.max(0, Math.min(1, v)), ease = (v: number) => { const x = clamp(v); return x * x * (3 - 2 * x) }
 
-function painter(all: Account[]) {
-  const list = [...all.filter(a => a.state === 'bad'), ...all.filter(a => a.state === 'ok')]
+function painter(now: { current: Account[] }) {
   return (ctx: Ctx, _: { width: number; height: number }, time: number) => {
+    const all = now.current, list = [...all.filter(a => a.state === 'bad'), ...all.filter(a => a.state === 'ok')]
     // 铺一层看不见的底: 系统按画出来的范围裁画布, 图标探出环外时范围会变, 整个环就会闪偏一下
     ctx.fillStyle = 'rgba(128,128,128,0.005)'; ctx.fillRect(0, 0, RING, RING)
     const spin = time / SPIN * TAU - Math.PI / 2
@@ -71,8 +73,14 @@ function painter(all: Account[]) {
     ctx.restore()
   }
 }
-/** all 只在第一次用, 换了登录要换 key. 进了账号页就停, 省电 */
-export function Ring(props: { all: Account[]; avatar: Avatar; mood: Mood; wait: number; paused: boolean }) {
-  const [draw] = useState(() => painter(props.all))
-  return <ZStack frame={{ width: RING, height: RING }}><Face avatar={props.avatar} size={FACE} mood={props.mood} live={!props.paused} /><TimelineCanvas opaque={false} paused={props.paused} draw={draw} frame={{ width: RING, height: RING }} />{props.wait ? <Text font={15} fontWeight="bold" foregroundStyle="white" padding={{ horizontal: 7 }} frame={{ minWidth: 26, height: 26 }} background={<Capsule fill="systemRed" />} offset={{ x: 38, y: -38 }}>{String(props.wait)}</Text> : null}</ZStack>
+/** 登录有变化时只换名单, 不重来, 不然头像会跳一下. 进了账号页就停, 省电. 往下看时点先收进头像, 头像再进灵动岛 */
+export function Ring(props: { all: Account[]; avatar: Avatar; mood: Mood; wait: number; paused: boolean; sink: Sink }) {
+  const now = useRef(props.all), [draw] = useState(() => painter(now)), s = useSunk(props.sink), off = props.paused || at(s, props.sink.base, props.sink.edge).ring <= 0
+  now.current = props.all
+  return (
+    <Hero sink={props.sink} face={<Face avatar={props.avatar} size={FACE} mood={props.mood} live={!off} />}>
+      <TimelineCanvas opaque={false} paused={off} draw={draw} frame={{ width: RING, height: RING }} />
+      {props.wait ? <Text font={15} fontWeight="bold" foregroundStyle="white" padding={{ horizontal: 7 }} frame={{ minWidth: 26, height: 26 }} background={<Capsule fill="systemRed" />} offset={{ x: 38, y: -38 }}>{String(props.wait)}</Text> : null}
+    </Hero>
+  )
 }

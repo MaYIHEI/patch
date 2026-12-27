@@ -10,6 +10,7 @@ import { ACCENT, Card, Chevron, Group, NavRow, Page, PickerRow, Rows, ToggleRow 
 import { keepShot, mapOf } from '../map'
 import { readAt } from '../parcels'
 import { people } from '../people'
+import { GAP_TOP, RING, wayOf } from '../sink'
 import { stationName, stations } from '../stations'
 import { sample } from '../styles/sample'
 import { loadWidgetData } from '../widgetData'
@@ -18,6 +19,8 @@ import { AccountsPage } from './AccountsPage'
 import { PeoplePage } from './PeoplePage'
 import { Ring } from './Ring'
 import { MorePage, RemindPage, useConfig } from './SettingsPage'
+import { useSink } from './Sink'
+import type { Sink } from './Sink'
 import { SmsPage } from './SmsPage'
 import { StationsPage } from './StationsPage'
 import { StatsPage } from './StatsPage'
@@ -25,16 +28,25 @@ import { Troubles } from './Trouble'
 import { WidgetsPage, lookName } from './WidgetsPage'
 
 const TALL = 40
-/** 整片都能点, 进账号页. 按钮是盖在上面的透明一层: 按钮里的小组件自己更新时不会重画, 环放进去就不动了 */
-function Top(props: { go: () => void; still: boolean; avatar: Avatar }) {
-  const { items, errors, loading, ready } = useFeed(), all = accounts(errors), n = all.filter(a => a.state !== 'off').length, bad = all.filter(a => a.state === 'bad').length, at = readAt()
+/** 头像还没进去时, 顶上别糊一层, 也别垫底色. 只能改值, 不能时有时无: 少一个属性滚动视图就重来, 位置会归零 */
+const NEW = Number((Device.systemVersion || '0').split('.')[0]) >= 26, topOf = (full: boolean) => NEW ? { scrollEdgeEffectHidden: { edges: 'top', hidden: !full } } : { toolbarBackgroundVisibility: { visibility: full ? 'automatic' : 'hidden', bars: ['navigationBar'] } }
+function useWho() {
+  const { items, errors, loading, ready } = useFeed(), all = accounts(errors), n = all.filter(a => a.state !== 'off').length, bad = all.filter(a => a.state === 'bad').length
   const wait = items.filter(x => x.group === 'pickup').length, mood: Mood = bad ? 'worry' : wait || !ready ? 'happy' : items.some(x => x.group === 'moving') ? 'go' : 'sleep'
-  const text = !n ? '登录购物账号' : bad ? `${n - bad} 个账号正常` : `${n} 个账号都正常`
+  return { all, n, bad, wait, mood, loading }
+}
+/** 头像和外面那圈. 一家都没登录时, 让能登录的几家出来转 */
+function Me(props: { still: boolean; avatar: Avatar; sink: Sink }) {
+  const { all, n, wait, mood } = useWho()
+  return <Ring all={n ? all : all.map(a => ({ ...a, state: 'ok' as const }))} avatar={props.avatar} mood={mood} wait={wait} paused={props.still} sink={props.sink} />
+}
+/** 整片都能点, 进账号页. 按钮是盖在上面的透明一层: 按钮里的小组件自己更新时不会重画, 环放进去就不动了. 有岛时头像画在页面最上面那层, 这里只留位置 */
+function Top(props: { go: () => void; still: boolean; avatar: Avatar; sink: Sink }) {
+  const { n, bad, loading } = useWho(), at = readAt(), text = !n ? '登录购物账号' : bad ? `${n - bad} 个账号正常` : `${n} 个账号都正常`
   return (
     <ZStack>
       <VStack spacing={4} padding={{ bottom: 8 }} frame={{ maxWidth: 'infinity' }} accessibilityHidden>
-        {/* 一家都没登录时, 让能登录的几家出来转 */}
-        <Ring key={`${props.avatar.id}${n ? all.map(a => a.state).join() : 'none'}`} all={n ? all : all.map(a => ({ ...a, state: 'ok' as const }))} avatar={props.avatar} mood={mood} wait={wait} paused={props.still} />
+        {props.sink.edge ? <Rectangle fill="clear" frame={{ width: RING, height: RING }} /> : <Me still={props.still} avatar={props.avatar} sink={props.sink} />}
         <HStack spacing={5}><Text font={24} fontWeight="bold">{text}</Text><Image systemName="chevron.right" font={15} fontWeight="bold" foregroundStyle="tertiaryLabel" /></HStack>
         <Text font={FONT.text} foregroundStyle="secondaryLabel">{!n ? '包裹和取件码会自己出现' : loading ? '正在更新…' : at ? agoOf(at) : '还没更新过'}</Text>
       </VStack>
@@ -65,8 +77,17 @@ function Month() {
     </NavigationLink>
   )
 }
+/** 停在半路时滚去的两处: 最顶上, 和头像刚好全进去. 多滚一点保证进完. 往上挪的是页面顶上的留白 */
+const Stops = (props: { way: number; lift: number }) => (
+  <VStack spacing={0} padding={{ top: props.lift - GAP_TOP }} frame={{ maxHeight: 'infinity', alignment: 'top' }}>
+    <Rectangle key="up" fill="clear" frame={{ height: 1 }} />
+    <Rectangle fill="clear" frame={{ height: props.way }} />
+    <Rectangle key="down" fill="clear" frame={{ height: 1 }} />
+    <Spacer minLength={0} />
+  </VStack>
+)
 export function MinePage(props: { onClose: () => void; active: boolean }) {
-  const { items, loading, ready } = useFeed(), { cfg, change, again } = useConfig(), [open, setOpen] = useState(false), [avatar, setOwn] = useState(getAvatar)
+  const { items, loading, ready } = useFeed(), { cfg, change, again } = useConfig(), [open, setOpen] = useState(false), [avatar, setOwn] = useState(getAvatar), { sink, full, scroll } = useSink()
   useEffect(() => { if (!ready) reread() }, [])
   const named = people(items).filter(p => p.name), n = stations().length, sms = items.filter(x => x.from === 'sms').length
   /** 打开时先截一张, 没有 PRO 就不开. 没有在路上的件时截示例那条. 报 take failed 是有 PRO、苹果地图没给图: 照样打开, 每次更新包裹会再截 */
@@ -84,8 +105,9 @@ export function MinePage(props: { onClose: () => void; active: boolean }) {
   const inside = <Rectangle fill="rgba(0,0,0,0)" frame={{ width: 0, height: 0 }} navigationDestination={{ isPresented: open, onChanged: (v: boolean) => { setOpen(v); if (!v) setOwn(getAvatar()) }, content: <AccountsPage /> }} />
   return (
     <NavigationStack>
-      <Page title="我的" onClose={props.onClose} behind={inside} reload={() => load(true)} bar={{ topBarTrailing: <Button title="全部更新" systemImage="arrow.clockwise" disabled={loading} action={() => { load(true) }} /> }}>
-        <VStack onAppear={again}><Top go={() => setOpen(true)} still={open || !props.active} avatar={avatar} /></VStack>
+      <Page title="我的" onClose={props.onClose} behind={inside} reload={() => load(true)} over={sink.edge ? <Me still={open || !props.active} avatar={avatar} sink={sink} /> : undefined} scroll={{ more: { onScrollGeometryChange: scroll.onScrollGeometryChange, ...topOf(full) }, onPhase: scroll.onPhase, reader: to => { sink.snap = to } }}
+        bar={{ principal: <Text font={FONT.text} fontWeight="semibold" opacity={full ? 1 : 0}>我的</Text>, topBarTrailing: <Button title="全部更新" systemImage="arrow.clockwise" disabled={loading} action={() => { load(true) }} /> }}>
+        <VStack onAppear={again} padding={{ top: -sink.lift }}><VStack background={<Stops way={wayOf(sink.base, sink.edge)} lift={sink.lift} />}><Top go={() => setOpen(true)} still={open || !props.active} avatar={avatar} sink={sink} /></VStack></VStack>
         <Troubles onLogin={() => setOpen(true)} />
         <Month />
         <Group title="取件">

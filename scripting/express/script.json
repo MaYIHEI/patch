@@ -1,12 +1,12 @@
 {
-  "description": "淘宝、京东、拼多多、顺丰、丰巢和小米、华为商城的包裹放在一起，按单号查物流，从短信里认出取件码。来源见 README（MIT）",
+  "description": "淘宝、京东、拼多多、抖音、顺丰、丰巢和小米、华为商城的包裹放在一起，按单号查物流，从短信里认出取件码。来源见 README（MIT）",
   "color": "rgba(102, 196, 235, 1)",
   "runInApp": true,
   "localizedDescriptions": {
-    "en": "Parcels from Taobao, JD, Pinduoduo, SF Express, Fengchao, Xiaomi and Huawei stores in one place, with pickup codes and home screen widgets.",
-    "zh": "淘宝、京东、拼多多、顺丰、丰巢和小米、华为商城的包裹放在一起，有取件码、物流和桌面小组件。"
+    "en": "Parcels from Taobao, JD, Pinduoduo, Douyin, SF Express, Fengchao, Xiaomi and Huawei stores in one place, with pickup codes and home screen widgets.",
+    "zh": "淘宝、京东、拼多多、抖音、顺丰、丰巢和小米、华为商城的包裹放在一起，有取件码、物流和桌面小组件。"
   },
-  "version": "3.7.10",
+  "version": "3.10.3",
   "contributors": [],
   "localizedNames": {
     "en": "Parcels",

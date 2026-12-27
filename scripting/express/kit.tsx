@@ -1,10 +1,11 @@
 // kit.tsx — 页面共用的零件: 顶上很淡的颜色 + 圆角白卡 + 行. 蓝色只给能点的和进度, 红绿橙只表示状态
 // 只给 App 页面用, 不进小组件. 颜色字号间距都从 design.ts 取
 import {
-  Button, Capsule, HStack, Image, NavigationLink, Picker, Rectangle, RoundedRectangle, ScrollView, Spacer, Text, Toggle, UnevenRoundedRectangle, VStack, ZStack, gradient, useState,
+  Button, Capsule, HStack, Image, LazyVStack, NavigationLink, Picker, Rectangle, RoundedRectangle, ScrollView, ScrollViewReader, Spacer, Text, Toggle, UnevenRoundedRectangle, VStack, ZStack, gradient, useState,
 } from 'scripting'
 import type { Color } from 'scripting'
 import { FONT, GAP, MOTION, PAD, RADIUS, STATE } from './design'
+import { GAP_TOP } from './sink'
 import { Swipe, shut } from './swipe'
 import type { Also } from './swipe'
 
@@ -28,23 +29,27 @@ export function Backdrop(props: { hue?: string }) {
 /** 宽屏上按手机宽度居中 */
 export const Fit = (props: { children?: any }) => <VStack frame={{ maxWidth: 'infinity' }}><VStack frame={{ maxWidth: 440 }}>{props.children}</VStack></VStack>
 
-/** 页面: 淡色底 + 可滚动内容. behind 放只管跳转的东西 */
+type PageScroll = { more: any; onPhase: (next: string) => void; reader: (to: (id: string) => void) => void }
+/** 页面: 淡色底 + 可滚动内容. behind 放只管跳转的东西, over 盖在内容上面, float 固定在顶上、内容从它下面滑过, scroll 是要跟着滚动变的页用的 */
 // 注意: 自定义组件上的 padding、toolbar、frame 这类属性名, Scripting 会再当修饰符应用一次, 这里的属性都避开这些名字
-export function Page(props: { title: string; hue?: string; bar?: any; reload?: () => Promise<void>; find?: { value: string; onChanged: (v: string) => void; prompt: string }; onClose?: () => void; behind?: any; children?: any }) {
+export function Page(props: { title: string; hue?: string; bar?: any; reload?: () => Promise<void>; find?: { value: string; onChanged: (v: string) => void; prompt: string }; onClose?: () => void; behind?: any; over?: any; float?: any; scroll?: PageScroll; children?: any }) {
   // 底栏的三页没有返回键, 左上角放一个关闭
   const bar = props.onClose ? { ...props.bar, topBarLeading: <Button title="关闭" systemImage="xmark" action={props.onClose} /> } : props.bar
   return (
     <ZStack navigationTitle={props.title} navigationBarTitleDisplayMode="inline" toolbarVisibility="visible" toolbar={bar}>
       <Backdrop hue={props.hue} />
       {props.behind ?? null}
-      <ScrollView
+      <ScrollViewReader>{to => { props.scroll?.reader(id => to.scrollTo(id, 'top')); return <ScrollView
         scrollIndicator="hidden"
-        onScrollPhaseChange={(_, now) => { if (now === 'interacting') shut() }}
+        onScrollPhaseChange={(_, now) => { if (now === 'interacting') shut(); props.scroll?.onPhase(now) }}
+        {...props.scroll?.more}
+        {...(props.float ? { safeAreaInset: { top: { spacing: 0, content: props.float } } } : {})}
         {...(props.reload ? { refreshable: props.reload } : {})}
         {...(props.find ? { searchable: { ...props.find, placement: 'navigationBarDrawerAlwaysDisplay' }, scrollDismissesKeyboard: 'immediately' } as any : {})}
       >
-        <Fit><VStack alignment="leading" spacing={GAP} padding={{ horizontal: SIDE, top: 6, bottom: 30 }}>{props.children}</VStack></Fit>
-      </ScrollView>
+        <Fit key="top"><VStack alignment="leading" spacing={GAP} padding={{ horizontal: SIDE, top: GAP_TOP, bottom: 30 }}>{props.children}</VStack></Fit>
+      </ScrollView> }}</ScrollViewReader>
+      {props.over ?? null}
     </ZStack>
   )
 }
@@ -57,12 +62,12 @@ export function Card(props: { inner?: number; also?: Also; children?: any }) {
   )
   return props.also ? <Swipe also={props.also}>{card}</Swipe> : card
 }
-/** 几段拼成的一张卡. also 有值的那段能单独左滑走, 滑的时候它自己长出圆角, 上下两段跟着让开 */
-export function Stack(props: { parts: { key: string; also?: Also; line?: number; view: any }[] }) {
-  const { parts } = props, [up, setUp] = useState('')
+/** 几段拼成的一张卡. lazy: 很长的列表用, 快露出来的才画. also 有值的那段能单独左滑走, 滑的时候它自己长出圆角, 上下两段跟着让开 */
+export function Stack(props: { parts: { key: string; also?: Also; line?: number; view: any }[]; lazy?: boolean }) {
+  const { parts } = props, Box = props.lazy ? LazyVStack : VStack, [up, setUp] = useState('')
   const lift = (key: string) => (on: boolean) => { withAnimation(MOTION.swap(), () => setUp(was => on ? key : was === key ? '' : was)) }
   return (
-    <VStack spacing={0}>
+    <Box spacing={0}>
       {parts.map((p, i) => {
         const mine = up === p.key, a = !i || mine || up === parts[i - 1].key ? RADIUS : 0, b = i === parts.length - 1 || mine || up === parts[i + 1].key ? RADIUS : 0
         const slab = (
@@ -73,14 +78,14 @@ export function Stack(props: { parts: { key: string; also?: Also; line?: number;
         )
         return p.also ? <Swipe key={p.key} also={p.also} lift={lift(p.key)}>{slab}</Swipe> : <VStack key={p.key} spacing={0}>{slab}</VStack>
       })}
-    </VStack>
+    </Box>
   )
 }
 export const Rule = (props: { left?: number }) => <Rectangle fill="separator" frame={{ height: 0.5 }} padding={{ leading: props.left ?? 0 }} />
 /** 一行一行的卡, 中间自动加线. slide 是每一行的左滑和长按 */
-export function Rows(props: { left?: number; slide?: (Also | undefined)[]; children?: any }) {
+export function Rows(props: { left?: number; slide?: (Also | undefined)[]; lazy?: boolean; children?: any }) {
   const rows = list(props.children), left = props.left ?? 52
-  if (props.slide) return <Stack parts={rows.map((row, i) => ({ key: String(row.key ?? i), also: props.slide![i], line: left, view: row }))} />
+  if (props.slide) return <Stack lazy={props.lazy} parts={rows.map((row, i) => ({ key: String(row.key ?? i), also: props.slide![i], line: left, view: row }))} />
   return <Card inner={0}>{rows.flatMap((row, i) => i ? [<Rule key={`rule${i}`} left={left} />, row] : [row])}</Card>
 }
 export const Title = (props: { text: string; more?: string }) => (
@@ -142,8 +147,8 @@ export const NavRow = (props: Label & { value?: string; destination: any }) => (
   <NavigationLink destination={props.destination} buttonStyle="plain"><Line {...props}><Value text={props.value} /><Chevron /></Line></NavigationLink>
 )
 /** 点一下执行 */
-export const ActionRow = (props: Label & { value?: string; action: () => void; disabled?: boolean }) => (
-  <Button action={props.action} buttonStyle="plain" disabled={props.disabled}><Line {...props}><Value text={props.value} /></Line></Button>
+export const ActionRow = (props: Label & { value?: string; action: () => void; disabled?: boolean; more?: boolean }) => (
+  <Button action={props.action} buttonStyle="plain" disabled={props.disabled}><Line {...props}><Value text={props.value} />{props.more ? <Image systemName="ellipsis" font={17} foregroundStyle="secondaryLabel" /> : null}</Line></Button>
 )
 export const ToggleRow = (props: Label & { value: boolean; onChanged: (v: boolean) => void }) => (
   <Line {...props}><Toggle title={props.title} labelsHidden value={props.value} onChanged={props.onChanged} /></Line>
@@ -160,15 +165,17 @@ export function PickerRow<T extends string | number>(props: Label & { value: T; 
 }
 
 /** 一排玻璃胶囊, 选中的那个填色 */
-export function Pills<T extends string>(props: { all: [T, string][]; now: T; pick: (v: T) => void }) {
+/** tight: 固定在顶上的那排, 窄一点, 六个常用的一屏放得下 */
+export function Pills<T extends string>(props: { all: [T, string][]; now: T; pick: (v: T) => void; tight?: boolean }) {
+  const { tight } = props
   return (
     <ScrollView axes="horizontal" scrollIndicator="hidden" scrollClipDisabled>
-      <HStack spacing={8}>
+      <HStack spacing={tight ? 6 : 8} padding={tight ? { horizontal: SIDE, vertical: 6 } : 0}>
         {props.all.map(([v, name]) => {
           const on = v === props.now
           return (
             <Button key={v} buttonStyle="plain" action={() => { HapticFeedback.selection(); props.pick(v) }}>
-              <Text font={FONT.text} fontWeight="semibold" foregroundStyle={on ? 'white' : 'label'} padding={{ horizontal: 16, vertical: 9 }} {...(on ? { background: <Capsule fill={ACCENT} /> } : HAS_GLASS ? { glassEffect: 'capsule' } : { background: <Capsule fill="secondarySystemGroupedBackground" /> })} contentShape="capsule">{name}</Text>
+              <Text font={FONT.text} fontWeight="semibold" foregroundStyle={on ? 'white' : 'label'} padding={{ horizontal: tight ? 12 : 16, vertical: 9 }} {...(on ? { background: <Capsule fill={ACCENT} /> } : HAS_GLASS ? { glassEffect: 'capsule' } : { background: <Capsule fill={tight ? 'regularMaterial' : 'secondarySystemGroupedBackground'} /> })} contentShape="capsule">{name}</Text>
             </Button>
           )
         })}

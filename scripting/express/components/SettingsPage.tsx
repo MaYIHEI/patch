@@ -1,5 +1,6 @@
 // 提醒、更多设置. 都是一样的开关和选择
 import { Script, useState } from 'scripting'
+import { dyReport } from '../douyin'
 import { fcReport } from '../fengchao'
 import { SOURCES, changed, stateOf, timeOf } from '../feed'
 import { ActionRow, Group, InfoRow, Page, PickerRow, ToggleRow } from '../kit'
@@ -59,7 +60,7 @@ export function MorePage() {
     `快递取件 ${Script.metadata.version}\n${new Date().toLocaleString()}\n${Device.systemName} ${Device.systemVersion}, ${Device.hardwareModel}, Scripting ${Device.appVersion} (${Device.appBuildNumber})`,
     `真实地图 ${cfg.realMap ? '开' : '关'}, 小组件 ${cfg.every} 小时更新一次`,
     SOURCES.map(id => [id, stateOf(id), timeOf(id)] as const).filter(x => x[1] !== 'none').map(([id, state, t]) => `${id} ${state === 'ok' ? '已登录' : '要重新登录'}, 上次查到 ${t ? new Date(t).toLocaleString() : '没有'}`).join('\n') || '还没登录任何平台',
-    loginState() === 'none' ? '' : report(), shopReport(), orderReport(), sfReport(), fcReport(), `【经过】\n${logText()}`,
+    loginState() === 'none' ? '' : report(), shopReport(), orderReport(), dyReport(), sfReport(), fcReport(), `【经过】\n${logText()}`,
   ].filter(Boolean).join('\n\n')
   async function exportReport() {
     const name = '快递取件排查.txt', path = `${FileManager.temporaryDirectory}/${name}`, text = all()

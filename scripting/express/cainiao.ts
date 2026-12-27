@@ -63,3 +63,10 @@ export const acceptHelper = async (x: Helper, name: string) => bound(await call(
 export const renameHelper = async (x: Helper, name: string) => { bound(await call('mtop.cainiao.pickup.replace.mark', { markKey: x.key, name })) }
 export const removeHelper = (x: Helper) => sure(call('mtop.cainiao.pickup.replace.unbind', { unbindKey: x.key }), '没取消成功，再试一次')
 export const rejectHelper = (x: Helper) => sure(call('mtop.cainiao.pickup.replace.reject', { rejectKey: x.reject }), '没删掉，再试一次')
+
+// ── 淘宝身份码的授权 ────────────────────────────────────
+/** 官方「服务协议」页也是这样看的: 授权过才给得出手机号 */
+export const authorized = async () => !!str(inner(await call('mtop.com.cainiao.pickup.user.get', {}), 'mobile'), 'mobile')
+export const unauthorize = () => sure(call('mtop.com.cainiao.pickup.user.unAuth', {}), '没解除成功，再试一次')
+/** 用户同意协议后才能调. 1 是官方协议的版本 */
+export const authorize = () => sure(call('mtop.com.cainiao.pickup.user.register', { agrtVer: 1 }), '没授权成功，再试一次')

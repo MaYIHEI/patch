@@ -3,7 +3,7 @@ import { HStack, ProgressView, Text, useEffect, useState } from 'scripting'
 import { ActionRow, Card, Group, InfoRow, Page } from '../kit'
 import { NICK_NAMES, acceptHelper, addHelper, addPhone, loadHelpers, loadPhones, rejectHelper, removeHelper, removePhone, renameHelper, sendPhoneCode, sendUnbindCode, unbindWatcher } from '../cainiao'
 import type { Helper, Phone, Watcher } from '../cainiao'
-import { changed, loadNew, toError } from '../feed'
+import { changed, loadOne, toError } from '../feed'
 import { LOGIN_URL } from '../taobao'
 import type { ParcelError } from '../taobao'
 import { openTaobao } from './Official'
@@ -51,7 +51,7 @@ export function PhonesPage() {
     if (!code) return null
     await addPhone(phone, NICK_NAMES[at], key, code)
     changed()
-    loadNew()
+    loadOne('taobao')
     return '已添加，正在读对方的包裹'
   })
   const open = (x: Phone) => act(async () => {
