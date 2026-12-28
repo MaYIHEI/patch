@@ -110,7 +110,7 @@ async function read(force: boolean, only?: Source) {
   keepPics(loadWidgetData().tiles).then(got => { if (got) safeRefreshWidget() }).catch(e => console.error(e))
   // 商品图、京东和拼多多的物流一件件补, 补到一件就显示一件
   filling = filling.then(async () => {
-    await Promise.all([has('taobao') && fillGoods(again).then(() => fillSteps(again)).catch(failed('taobao')), has('pdd') && fillWays(again).catch(failed('pdd')), has('jd') && fillJd(again).catch(failed('jd')), has('dy') && fillDy(again).catch(failed('dy')),
+    await Promise.all([has('taobao') && fillGoods(again).then(() => fillSteps(again)).catch(failed('taobao')), has('pdd') && fillWays(again).catch(failed('pdd')), has('jd') && fillJd(again).catch(failed('jd')), has('dy') && fillDy(again, force ? 60_000 : undefined).catch(failed('dy')),
       fillStores(STORE_IDS.filter(has), sfCovers(), again, (id, e) => failed(id)(e))])
     await refreshWidgetDataCacheFromStore()
     changed()

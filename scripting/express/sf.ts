@@ -5,7 +5,7 @@ import { Script, fetch } from 'scripting'
 import { log, place } from './log'
 import { cityIn, cityNamed, locate } from './route'
 import { groupBy, pickCode, stationIn } from './shops'
-import { ParcelError, UA, loadTrace, stamp, telIn } from './taobao'
+import { ParcelError, UA, enough, loadTrace, stamp, telIn } from './taobao'
 import type { More, Parcel, Point, Step, Trace, Track } from './taobao'
 
 const SITE = 'https://www.sf-express.com'
@@ -84,8 +84,11 @@ async function routesOf(jar: Jar, nos: string[]): Promise<Map<string, Step[]>> {
 async function read(jar: Jar): Promise<Bills> {
   const ask = (pageNo: number) => call(jar, 'waybillList/getPaginatedWaybillList', { pageNo, pageSize: 20, condition: { dataType: 1, supportWaybillStatusNew: true } })
   const r = await ask(1), list: any[] = Array.isArray(r.data) ? [...r.data] : [], numbers = new Set(list.map(o => s(o?.waybillno)))
+  const was = AppStorage.get<Bills>(KEY)?.items ?? [], seen = (x: Parcel) => list.some(o => s(o?.waybillno).toUpperCase() === x.no)
+  let rest: Parcel[] = []
   // 最多 3 页. 后面的页读不到不影响前面的
   for (let n = 2; n <= Math.min(3, Number(r.totalPage) || 1); n++) {
+    if (enough(was, seen)) { rest = was.filter(x => !seen(x)); break }
     await new Promise<void>(ok => { setTimeout(ok, 500) })
     const more = await ask(n).then(x => x.data).catch(() => null)
     if (!Array.isArray(more) || !more.length) break
@@ -105,7 +108,7 @@ async function read(jar: Jar): Promise<Bills> {
   // 排查用: 只有字段名和状态编号
   const shape = [`运单 ${list.length} 个, 列出 ${items.length} 个`, `外层: ${Object.keys(r).join(' ')}`, `状态: ${[...new Set(list.map(o => s(o?.waybillStatus)))].join(' ')}`,
     `字段: ${Object.keys(list[0] ?? {}).sort().join(' ') || '没有'}`, `时间: ${s(list[0]?.expectedDeliveryTime).replace(/\d/g, '0') || '没有'}`, `物流: ${note}`].join('\n')
-  return { t: Date.now(), items, shape }
+  return { t: Date.now(), items: [...items, ...rest], shape }
 }
 
 // ── 登录和更新 ──────────────────────────────────────────

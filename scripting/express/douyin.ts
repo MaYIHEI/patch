@@ -7,8 +7,8 @@ import { fetch } from 'scripting'
 import { askOnce, directReport, forgetDirect } from './direct'
 import { log } from './log'
 import { sfCovers, sfParcels, sfTrace } from './sf'
-import { groupBy, jdTime } from './shops'
-import { ParcelError, UA, loadTrace, telIn, webImage } from './taobao'
+import { catchUp, groupBy, jdTime } from './shops'
+import { ParcelError, UA, cachedParcels, etaIn, loadTrace, loginState, noEta, telIn, webImage } from './taobao'
 import { briefOrder } from './order'
 import type { OrderInfo } from './order'
 import type { Parcel, Step, Trace } from './taobao'
@@ -20,7 +20,7 @@ const AppStorage = Storage as unknown as { get<T>(k: string): T | null; set(k: s
 type Cookies = { name: string; value: string; domain: string }[]
 type Login = { cookie: string; state: 'ok' | 'expired'; since: number }
 /** 单独问到的运单号和物流 */
-type Way = { t: number; no: string; company?: string; steps: Step[]; signed: boolean; code?: string; station?: string }
+type Way = { t: number; no: string; company?: string; steps: Step[]; signed: boolean; code?: string; station?: string; eta?: string }
 /** part: 「全部」还没翻完就断了, 下次打开接着查, 不等半小时 */
 type Orders = { t: number; items: Parcel[]; ways: Record<string, Way>; shape: string; part?: boolean }
 
@@ -136,6 +136,8 @@ export function fromDy(id: string, nodes: any[]): Parcel | null {
   const way = nodes.map(o => o?.logistics).find(Boolean), first = stepsOf(way)[0], said = first?.text ?? pick(all, /^extend_title$/, /[\u4e00-\u9fa5]{4}/)
   const pic = goods.find(g => g.pic)?.pic ?? photo(all), name = goods[0]?.name ?? '抖音商城订单', at = /待发货|等待发货/.test(word)
   const group = signedIn(way) ? 'done' : at ? 'moving' : groupBy(first?.status || word, said), code = pick(all, /^pick(up)?_?code$/, /^[A-Za-z0-9-]{3,20}$/)
+  const eta = group === 'moving' ? etaIn(nodes, stepsOf(way)) : undefined
+  if (group === 'moving' && !eta) noEta('抖音列表', all.map(x => ({ [x.key]: x.value })))
   const pay = all.map(x => { const m = x.value.match(/(?:实付|合计)[^¥￥\d]{0,6}(?:[¥￥]\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*元)/); return m?.[1] ?? m?.[2] }).find(Boolean) ?? cents(pick(all, /^order_pay_price$/, /^\d+$/))
   // 单价减实付就是一共优惠了多少. 买了几件的, 单价是一件还是合计说不准, 不算
   const full = goods.reduce((n, g) => n + (g.price && (!g.num || g.num === 'x1') ? Number(g.price.slice(1)) : NaN), 0), less = full - Number(pay || NaN)
@@ -143,14 +145,15 @@ export function fromDy(id: string, nodes: any[]): Parcel | null {
   return {
     no: billIn(pick(all, /track|waybill|mail_?no|express_?no|logistics_?(no|code|num)/i, v => v !== id && !!billIn(v))), order: `dy:${id}`, shop: 'dy',
     company: pick(all, /^(company|express_company|company_name|logistics_company|express_name)$/, /^[\u4e00-\u9fa5A-Za-z]{2,12}$/) || '抖音商城', title: name + (goods.length > 1 ? ` 等 ${goods.length} 件` : ''), pic,
+    eta,
     group, status: group === 'done' ? '已签收' : group === 'pickup' ? '待取件' : first?.status || word, last: said || undefined, time: first?.time || (group === 'done' ? jdTime(pick(all, /^receipt_time$/)) : '') || undefined,
     code: group === 'pickup' ? code || undefined : undefined, ordered: jdTime(pick(all, /^(order_)?create_time$/)) || undefined, brief: goods.length ? { shop: pick(all, /^(shop|store)_name$/) || undefined, pay: pay ? `¥${pay}` : undefined, prices, goods } : undefined,
   }
 }
 
 export function wayOf(d: any): Way {
-  const p = d?.pick_info
-  return { t: Date.now(), no: billIn(s(d?.trackingno)), company: s(d?.name) || s(d?.express_company) || undefined, steps: stepsOf(d), signed: signedIn(d), code: s(p?.pick_code) || undefined, station: s(p?.pick_site) || undefined }
+  const p = d?.pick_info, steps = stepsOf(d)
+  return { t: Date.now(), no: billIn(s(d?.trackingno)), company: s(d?.name) || s(d?.express_company) || undefined, steps, signed: signedIn(d) || groupBy(steps[0]?.status ?? '', '') === 'done', eta: etaIn(d, steps), code: s(p?.pick_code) || undefined, station: s(p?.pick_site) || undefined }
 }
 
 /** 排查用: 链接去哪和参数的名字, 不写参数的值. 里面套着的链接也拆开 */
@@ -182,7 +185,13 @@ type Read = Omit<Orders, 'ways'> & { ids: string[]; cut: boolean }
 async function read(cookie: string, quick = false, half?: (x: Read) => void): Promise<Read> {
   // 「全部」里最近的可能都签收了, 所以「待收货」单独问. 两边都有的合在一起看
   turned = []
-  const now = await askAll(cookie, (c, tab: number) => askPages(c, tab, tab ? quick ? 2 : 8 : quick ? 1 : 4, quick), [3, 2, 0], data => { const x = digest('新接口', { data, cut: true }); if (x.items.length) half?.(x) }), a = now.data && digest('新接口', now)
+  const now = await askAll(cookie, (c, tab: number) => askPages(c, tab, tab ? quick ? 2 : 8 : quick ? 1 : 4, quick), [3, 2, 0], data => {
+    const x = digest('新接口', { data, cut: true })
+    // 上次没签收的都还在这两栏里, 小组件就不用再看「全部」
+    if (quick && orders()?.items.every(y => y.group === 'done' || x.ids.includes(y.order!))) return true
+    if (x.items.length) half?.(x)
+    return false
+  }), a = now.data && digest('新接口', now)
   if (a && (a.items.length || !a.count)) return a
   const old = await askAll(cookie, askPage, ['delivery', 'all']), b = old.data && digest('网页接口', old)
   // 网页接口常常是空的, 不能当成真的没有. 它给的也不全
@@ -211,11 +220,11 @@ async function askPages(cookie: string, tab: number, max: number, quick: boolean
   return { data: list, cut }
 }
 /** 几栏挨个问, 第一栏没给就算没给 */
-async function askAll<T>(cookie: string, one: (cookie: string, tab: T) => Promise<Got>, tabs: T[], half?: (data: any[]) => void): Promise<Got> {
+async function askAll<T>(cookie: string, one: (cookie: string, tab: T) => Promise<Got>, tabs: T[], half?: (data: any[]) => boolean): Promise<Got> {
   const data: any[] = []
   let cut = false
   for (const [i, tab] of tabs.entries()) {
-    if (i === 2) half?.(data.flat())
+    if (i === 2 && half?.(data.flat())) return { data: data.flat(), cut: true }
     if (i) await rest()
     const x = await one(cookie, tab)
     if (!x.data && !data.length) return x
@@ -253,17 +262,19 @@ export async function acceptDy(all: Cookies): Promise<void> {
   else AppStorage.remove(KEY)
 }
 
+/** 菜鸟列表里还在等着取的 */
+const waiting = (no: string) => !!cachedParcels()?.items.some(x => x.group === 'pickup' && x.no.toUpperCase() === no.toUpperCase())
 function joined(): Parcel[] {
   const all = orders()
   return (all?.items ?? []).map(x => {
-    const w = all!.ways[x.order!], top = w?.steps[0]
+    const w = all!.ways[x.order!], top = w?.steps[0], at = top && groupBy(top.status, top.text)
     if (!w) return x
-    // 列表说已经到站了, 单独问到的还是路上的, 按列表的. 单独问的可能没给, 时间新不代表物流新
-    if (x.group === 'pickup' && !w.signed && (!top || groupBy(top.status, top.text) === 'moving')) return { ...x, no: w.no || x.no, company: w.company ?? x.company, code: w.code ?? x.code, station: w.station, steps: w.steps }
-    const group = x.group === 'done' || w.signed ? 'done' : top ? groupBy(top.status, top.text) : x.group
+    // 列表说已经到站了, 单独问到的还是路上的, 按列表的. 单独问的可能没给, 时间新不代表物流新. 菜鸟物流里说的签收可能只是代收点收下了, 哪边的列表还说待取, 就等抖音自己说签收
+    if (!w.signed && (x.group === 'pickup' ? at !== 'pickup' : at === 'done' && waiting(w.no || x.no))) return { ...x, no: w.no || x.no, company: w.company ?? x.company, code: w.code ?? x.code, station: w.station, steps: w.steps }
+    const group = x.group === 'done' || w.signed ? 'done' : at ?? x.group
     return {
       ...x, no: w.no || x.no, company: w.company ?? x.company, group, status: group === 'done' ? '已签收' : group === 'pickup' ? '待取件' : top?.status || x.status, last: top?.text ?? x.last, time: top?.time || x.time, steps: w.steps,
-      code: group === 'pickup' ? w.code ?? x.code : undefined, station: group === 'pickup' ? w.station : undefined,
+      eta: group === 'moving' ? (all!.t > w.t && x.eta) || (w.eta ?? x.eta) : undefined, code: group === 'pickup' ? w.code ?? x.code : undefined, station: group === 'pickup' ? w.station : undefined,
     }
   })
 }
@@ -300,6 +311,16 @@ export async function loadDy(force = false, quick = false): Promise<void> {
   }
 }
 
+/** 存之前去掉电话, 电话只在内存里 */
+const kept = (steps: Step[]) => steps.slice(0, 40).map(({ tel, ...p }) => ({ ...p, text: p.text.replace(/(1[3-9]\d)\d{4}(\d{4})(?!\d)/g, '$1****$2') }))
+/** 物流听更新的那边. 菜鸟常比抖音自己的快, 从菜鸟听到的不能又被抖音旧的盖掉 */
+const newer = (steps: Step[], than?: Step[]) => (steps[0]?.time ?? '') > (than?.[0]?.time ?? '')
+function learn(order: string, t: Trace) {
+  if (t.group === 'done' && /退|拒|取消|丢/.test(t.status)) return          // 不是签收, 等抖音自己说
+  const all = orders(), w = all?.ways[order]
+  if (all && w && (t.eta || newer(t.steps, w.steps))) AppStorage.set(KEY, { ...all, ways: { ...all.ways, [order]: { ...w, eta: t.eta ?? w.eta, ...(newer(t.steps, w.steps) ? { steps: kept(t.steps) } : {}) } } })
+}
+
 /** 一单的运单号和物流. 没给是 null. 这个接口不认登录时不算登录过期, 订单列表说了才算 */
 async function readWay(x: Parcel): Promise<Way | null> {
   const login = readLogin()
@@ -307,22 +328,26 @@ async function readWay(x: Parcel): Promise<Way | null> {
   const { data } = await askWay(login.cookie, x.order!.slice(3))
   const all = orders(), mine = all && readLogin()?.cookie === login.cookie, keep = (w: Way) => { if (mine) AppStorage.set(KEY, { ...all, ways: { ...all.ways, [x.order!]: w } }) }
   // 没给的也记下时间, 半小时内不重复问
-  if (!data) { keep({ ...all?.ways[x.order!] ?? { no: '', steps: [], signed: false }, t: Date.now() }); return null }
-  const way = wayOf(data.data)
-  // 电话只在内存里, 不存
-  keep({ ...way, steps: way.steps.slice(0, 40).map(({ tel, ...p }) => ({ ...p, text: p.text.replace(/(1[3-9]\d)\d{4}(\d{4})(?!\d)/g, '$1****$2') })) })
+  if (!data) { keep({ ...all?.ways[x.order!] ?? { no: '', steps: [], signed: false }, eta: undefined, t: Date.now() }); return null }
+  const way = wayOf(data.data), old = all?.ways[x.order!]
+  if (!way.signed && !way.eta) noEta('抖音物流', leaves(data.data).map(x => ({ [x.key]: x.value })))
+  keep(old && old.no === way.no && newer(old.steps, way.steps) ? { ...way, steps: old.steps, signed: way.signed || old.signed } : { ...way, steps: kept(way.steps) })
   return way
 }
 
-/** 一单单补运单号和物流, 一次最多 6 单, 最久没问的先问. 没发货的不用问, 顺丰自己会更新的也不用 */
-export async function fillDy(onEach: () => void): Promise<void> {
+/** 一单单补运单号和物流, 一次最多 6 单, 最久没问的先问. 没发货的不用问, 顺丰自己会更新的也不用.
+ * ttl: 在路上的隔多久再问, 手动更新时短. live: 小组件用, 只问在路上的 */
+export async function fillDy(onEach: () => void, ttl = TTL, live = false): Promise<void> {
   if (dyState() !== 'ok') return
   const sf = sfCovers(), ways = orders()?.ways ?? {}, age = (x: Parcel) => Date.now() - (ways[x.order!]?.t ?? 0)
-  const due = joined().filter(x => !/待发货|等待发货/.test(x.status) && (x.no ? x.group !== 'done' && !sf.has(x.no) && age(x) > TTL : age(x) > (x.group === 'done' ? 86400_000 : TTL)))
+  const due = joined().filter(x => !/待发货|等待发货/.test(x.status) && (!live || x.group !== 'done') && (x.no ? x.group !== 'done' && !sf.has(x.no) && age(x) > ttl : age(x) > (x.group === 'done' ? 86400_000 : ttl)))
     .sort((a, b) => Number(a.group === 'done') - Number(b.group === 'done') || age(b) - age(a)).slice(0, 6)
   for (const [i, x] of due.entries()) {
     if (i) await new Promise<void>(ok => { setTimeout(ok, 800) })
-    if (await readWay(x)) onEach()
+    const way = await readWay(x), no = way?.no || x.no
+    // 点开看物流时先问菜鸟, 列表也要一样新
+    if (no && !sf.has(no) && x.group !== 'done' && loginState() === 'ok') await loadTrace(no, ttl < TTL).then(t => learn(x.order!, t), e => log(`抖音这件问菜鸟: ${(e as Error).message}`))
+    if (way) onEach()
   }
 }
 
@@ -334,7 +359,7 @@ export async function dyTrace(x: Parcel, force = false): Promise<Trace> {
   if (!way || force || Date.now() - way.t > TTL) try { const got = await readWay(x); none = !got; way = got ?? way; y = find() } catch (e) { if (!y.no) throw e; bad = e }
   const sf = sfParcels().find(p => y.no && p.no === y.no)
   if (sf) return sfTrace(sf, force)
-  if (y.no) try { const t = await loadTrace(y.no, force); if (t.steps.length) return t } catch (e) { if (!way?.steps.length && (bad || !(e instanceof ParcelError && e.kind === 'login'))) throw bad ?? e }          // 是淘宝没登录, 不能说成抖音的
+  if (y.no) try { const t = await loadTrace(y.no, force); if (t.steps.length) { learn(x.order!, t); const now = find(); return catchUp(t.group === 'done' && (now.group === 'pickup' || (now.group === 'moving' && waiting(y.no))) ? { ...t, group: 'pickup', status: '待取件' } : t, now) } } catch (e) { if (!way?.steps.length && (bad || !(e instanceof ParcelError && e.kind === 'login'))) throw bad ?? e }          // 是淘宝没登录, 不能说成抖音的
   if (bad && !way?.steps.length) throw bad
   if (none && !y.no && !way?.steps.length) throw new ParcelError('net', '抖音这次没给运单号和物流，晚点再看')
   return { company: y.company, group: y.group, status: y.status, steps: way?.steps ?? [] }

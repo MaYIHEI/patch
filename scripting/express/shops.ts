@@ -7,7 +7,7 @@ import { cookieFor, directReport, forgetDirect, jdDetail, jdMap, jdPack, jdPage,
 import { log, place } from './log'
 import { ownKey } from './parcels'
 import { JD_LOGO, forgetMen, kdPhoto, kdList, kdMan, kdManReport, kdMap, kdSigns, kdSteps } from './jdexpress'
-import { ParcelError, UA, STEPS_KEY, UNSENT, cachedParcels, isNo, loadTrace, maskPhone, stamp, telIn, webImage } from './taobao'
+import { ETA, ParcelError, UA, STEPS_KEY, UNSENT, cachedParcels, enough, etaIn, isNo, loadTrace, maskPhone, noEta, stamp, telIn, webImage } from './taobao'
 import { STORES, STORE_IDS, isStore } from './stores'
 import type { Ask, StoreId } from './stores'
 import type { More, Pack, Parcel, Point, SpotInfo, Step, Trace, Track } from './taobao'
@@ -275,7 +275,6 @@ const titled = (name: string, n: number) => name + (n > 1 ? ` 等 ${n} 件` : ''
 const jdStatus = (o: any) => s(o?.orderStatusShow) || s(o?.orderStatusInfo?.orderStatusName) || s(o?.waybillFloor?.status)
 const jdGoods = (o: any): any[] => [o?.orderMsg?.wareInfoList, o?.wareInfoList].find(x => Array.isArray(x) && x.length) ?? []
 const jdProgress = (o: any): any => o?.trackProgress ?? o?.trackProgressList?.[0] ?? o?.stepFloor ?? o?.progressInfo ?? {}
-const ETA = /预计[^，。；,;]{1,24}?(?:送达|送到|到达)/
 const priceIn = (v: string) => { const n = v.match(/\d+(?:\.\d+)?/)?.[0]; return n && Number(n) > 0 ? `¥${n}` : undefined }
 export function fromJd(o: any): Parcel | null {
   const bill = s(o?.waybillFloor?.waybillNo), id = s(o?.orderId) || bill, status = jdStatus(o)
@@ -398,18 +397,19 @@ async function quickJd(first: boolean, onEach: () => void): Promise<Parcel[]> {
 const LATE_KEY = 'express.pdd.late'
 /** 只更新京东快递的列表, 取件码和到站都在里面 */
 export const loadKd = async () => { if (shopState('jd') === 'ok') await quickJd(false, () => {}) }
-/** 后台用: 京东快递和各家订单, 只走直连, 不打开网页 (点箭头时华为过期了的除外). 调用了才开始查 */
-export function loadQuick(force = false) {
-  const gap = force ? 60_000 : TTL
+/** 后台用: 京东快递和各家订单, 只走直连, 不打开网页 (点箭头时华为过期了的除外). 调用了才开始查.
+ * since: 接着查上次没查完的, 那以后查过的不用再问 */
+export function loadQuick(force = false, since = Infinity) {
+  const gap = (at: number) => force && at < since ? 60_000 : TTL, kd = AppStorage.get<number>(KD_AT) ?? 0
   const one = async (id: ShopId) => {
     if (id === 'pdd') await syncPdd()
     if (id === 'hw') await wakeHw()
-    if (shopState(id) !== 'ok' || refused(id) || Date.now() - shopAt(id) < gap) return
+    if (shopState(id) !== 'ok' || refused(id) || Date.now() - shopAt(id) < gap(shopAt(id))) return
     if (!(isStore(id) ? await directOrders(id) : await directList(id as 'jd' | 'pdd', () => {}, false))) throw new ParcelError('net', `${SHOPS[id].name}这次没直接给`)
   }
   // 都查完才算完, 有一个没成就算没成
   const both = async (work: Promise<unknown>[]) => { const bad = (await Promise.allSettled(work)).find(r => r.status === 'rejected'); if (bad) throw (bad as PromiseRejectedResult).reason }
-  return { jd: () => both([Date.now() - (AppStorage.get<number>(KD_AT) ?? 0) < gap ? Promise.resolve() : loadKd(), one('jd')]), pdd: () => one('pdd'), stores: STORE_IDS.map(id => () => one(id)) }
+  return { jd: () => both([Date.now() - kd < gap(kd) ? Promise.resolve() : loadKd(), one('jd')]), pdd: () => one('pdd'), stores: STORE_IDS.map(id => () => one(id)) }
 }
 
 // ── 小米、华为直连 ──────────────────────────────────────
@@ -660,6 +660,11 @@ async function askStore(id: StoreId, q: Ask): Promise<any> {
   }
   return r
 }
+/** 小组件不用再往后翻了 */
+function gotAll(id: ShopId, seen: Set<string>): boolean {
+  const old = cached(id)
+  return old?.shape !== KD_ONLY && enough(old?.items, x => seen.has(x.order!.slice(x.order!.indexOf(':') + 1)))
+}
 /** 问不到, 或者一单都没有时返回 false, 再打开官方网页看 */
 async function directOrders(id: StoreId): Promise<boolean> {
   const { direct, list, idOf } = STORES[id], pages: any[][] = [], seen = new Set<string>()
@@ -677,6 +682,7 @@ async function directOrders(id: StoreId): Promise<boolean> {
       if (!fresh.length) break
       fresh.forEach(o => seen.add(idOf(o)))
       pages.push(fresh)
+      if (gotAll(id, seen)) { cut = true; break }
     }
   } catch (e) { cut = true; if (!pages.length) { directs[id] = `没直连成: ${(e as Error).message}`; return false } }
   if (shopState(id) === 'ok' && eraOf(id) === from) {
@@ -688,10 +694,12 @@ async function directOrders(id: StoreId): Promise<boolean> {
 async function directStore(id: StoreId, order: string): Promise<PageRead | null> {
   const { direct, trace } = STORES[id]
   if (!direct?.one) return null
-  const got = await askStore(id, direct.one(order)).then(r => trace([r])).catch(() => null)
+  const r = await askStore(id, direct.one(order)).catch(() => null), got = r && trace([r])
   if (!got?.nos.length) return null
   reads[id] = `直连, 运单号 ${got.nos.length} 个, 物流 ${got.steps.length} 条`
-  return { no: got.nos[0], nos: got.nos, steps: got.steps, company: got.company }
+  const eta = etaIn(r, got.steps)
+  if (!eta) noEta(SHOPS[id].name, r)
+  return { no: got.nos[0], nos: got.nos, steps: got.steps, company: got.company, more: kept({ eta }) }
 }
 
 // ── 京东、拼多多直连 ────────────────────────────────────
@@ -719,7 +727,9 @@ async function directList(id: 'jd' | 'pdd', onEach: () => void, open = true): Pr
       if (n === 1) none = Array.isArray(holder(r, 'orderList')?.orderList) && !holder(r, 'orderList').orderList.length
     } else {
       const has = (r: any) => pddOrders(r).length > 0
-      r = (n === 1 && await pddPage(cookies, '/orders.html', has)) || await pddAsk(cookies, 'aristotle/order_list_v4', { type: 'all', page: n, size: 20, origin_host_name: 'mobile.yangkeduo.com', scene: 'order_list_h5', ...(offset ? { offset } : {}) }, r => Array.isArray(r.orders)).catch(later)
+      // 整个网页很大, 小组件内存小, 先问接口, 不给再读网页
+      const small = Script.env === 'widget', page = () => pddPage(cookies, '/orders.html', has)
+      r = (n === 1 && !small && await page()) || await pddAsk(cookies, 'aristotle/order_list_v4', { type: 'all', page: n, size: 20, origin_host_name: 'mobile.yangkeduo.com', scene: 'order_list_h5', ...(offset ? { offset } : {}) }, r => Array.isArray(r.orders)).catch(later) || (n === 1 && small && await page())
       list = pddOrders(r)
       if (n === 1) none = Array.isArray(r?.orders) && !r.orders.length
       offset = s(list[list.length - 1]?.offset) || s(list[list.length - 1]?.order_sn)
@@ -729,6 +739,7 @@ async function directList(id: 'jd' | 'pdd', onEach: () => void, open = true): Pr
     if (!fresh.length) break
     fresh.forEach(o => seen.add(key(o)))
     pages.push(fresh)
+    if (gotAll(id, seen)) { cut = true; break }
   }
   if (!good()) return true          // 查的途中退出了
   // 真的一单都没有. 以前有过的不信, 打开网页再看一眼
@@ -928,7 +939,7 @@ function ordered(): Parcel[] {
     const group = x.group === 'done' ? 'done' : w.group === 'done' && UNSENT.test(w.status ?? '') ? 'moving' : w.group ?? x.group
     // 有新物流才换掉订单里的状态
     return { ...x, no: x.no || w.no, nos: w.nos, company: w.company || x.company, group, time: x.time || (group !== 'done' || w.group === 'done' ? w.time : undefined) || undefined,          // 在路上时查的时间不是签收时间
-      ordered: w.ordered ?? x.ordered, ...(w.status && x.group !== 'done' ? { status: w.status, last: w.last, time: w.time } : {}), eta: group === 'moving' ? w.eta ?? x.eta : undefined, station: w.station ?? x.station, code: group === 'pickup' ? w.code ?? x.code : undefined }
+      ordered: w.ordered ?? x.ordered, ...(w.status && x.group !== 'done' ? { status: w.status, last: w.last, time: w.time } : {}), eta: group === 'moving' ? (t > w.t && x.eta) || (w.eta ?? x.eta) : undefined, station: w.station ?? x.station, code: group === 'pickup' ? w.code ?? x.code : undefined }
   })
 }
 /** 订单加上单独查到的运单号和物流. 除了京东, 签收了又没有运单号的不列, 分不清和菜鸟、顺丰里的是不是同一件 */
@@ -1206,7 +1217,7 @@ export let orderShape = ''             // 排查用
 const traces = new Map<string, { t: number; data: Trace; map: boolean; asked?: boolean }>()
 const maps: Partial<Record<ShopId, string>> = {}      // 排查用: 上次打开物流页有没有拿到地图
 
-const hide = (text: string) => text.replace(/(1[3-9]\d)\d{4}(\d{4})(?!\d)/g, '$1****$2')
+export const hide = (text: string) => text.replace(/(1[3-9]\d)\d{4}(\d{4})(?!\d)/g, '$1****$2')
 /** 刚查过的先拿来显示, 地图可能还没有 */
 export function seenTrace(x: Parcel): Trace | null {
   const old: (Trace & { last?: string }) | undefined = traces.get(wayKey(x))?.data ?? AppStorage.get<Record<string, Trace>>(STEPS_KEY)?.[wayKey(x)], top = old?.steps[0]
@@ -1215,6 +1226,12 @@ export function seenTrace(x: Parcel): Trace | null {
   return old
   // 从来没点开过的, 先放列表里的最新一条
   ?? (x.last && x.time ? { company: x.company, group: x.group, status: x.status, steps: [{ time: x.time, status: x.status, text: x.last, province: '', city: '' }] } : null)
+}
+/** 单独查到的物流可能比列表里的旧: 菜鸟和平台自己的, 有时这边快有时那边快. 列表里更新的几条接在最上面 */
+export function catchUp(t: Trace, x?: Parcel): Trace {
+  const top = t.steps[0]?.time.slice(0, 16), all: Step[] = x?.steps?.length ? x.steps : x?.last && x.time ? [{ time: x.time, status: x.status, text: x.last, province: '', city: '' }] : []
+  const more = x && top && t.group !== 'done' ? all.filter(p => p.time.slice(0, 16) > top && !t.steps.some(q => hide(q.text) === hide(p.text))) : []
+  return more.length ? { ...t, group: x!.group, status: x!.status, steps: [...more, ...t.steps] } : t
 }
 /** 只存文字, 电话打码. 地图、照片、快递员不存 */
 function keepSteps(key: string, d: Trace, last?: string) {
@@ -1230,7 +1247,7 @@ export async function fillSteps(onEach: () => void): Promise<void> {
   for (const [i, x] of due.entries()) {
     if (i) await sleep(1200)
     const t = await loadTrace(x.no)
-    if (t.steps.length) { keepSteps(wayKey(x), t, x.last); onEach() }
+    if (t.steps.length) { keepSteps(wayKey(x), { ...t, eta: undefined }, x.last); onEach() }          // 最新一条没变就不会再查, 存着的预计送达会过时, 不存
   }
 }
 

@@ -2,7 +2,7 @@
 // 移植自 mykohuang/kuaidi-skill, 商品图的取法来自 Halo0sama/ExpressAssistant (都是 MIT, 见 LICENSE)
 // - 登录信息只存 Keychain, 只发给 *.taobao.com
 // - 碰到安全验证就停下, 由用户在官方页面里自己完成, 不重试也不绕过
-import { fetch } from 'scripting'
+import { Script, fetch } from 'scripting'
 import { log, place } from './log'
 
 const HOST = 'https://h5api.m.taobao.com'
@@ -306,22 +306,30 @@ export async function rawParcel(no: string): Promise<any> {
 /** 菜鸟单独给的派件员电话 */
 export const postOf = async (no: string) => { const v = str(await rawParcel(no), 'postmanMobile'); return /^1\d{10}$/.test(v) ? v : undefined }
 
+/** 小组件时间和内存都少, 列表不用翻到底. 新的都在最上面: 上次还没签收的都看到了, 又翻到了以前就有的, 再往后全是早就签收的, 用上次存的 */
+export const enough = (old: Parcel[] | undefined, seen: (x: Parcel) => boolean) =>
+  Script.env === 'widget' && !!old?.some(seen) && old.every(x => x.group === 'done' || seen(x))
+
 /** 10 分钟内用上次的; 下拉强制刷新也至少隔 1 分钟 */
 export async function loadParcels(force = false, now = false): Promise<ParcelList> {
   const old = cachedParcels()
   if (!now && old && Date.now() - old.t < (force ? 60_000 : LIST_TTL)) return old
   const who = current()
-  const raw: any[] = []
+  const raw: any[] = [], items: Parcel[] = [], idOf = (x: Parcel) => x.no || x.order, seen = (x: Parcel) => items.some(y => idOf(y) === idOf(x))
+  let rest: Parcel[] = []
   for (let page = 1; page <= 10; page++) {
     const r = await call('mtop.cainiao.lpc.packageservice.queryPdsPackageDataList', {
       pageSize: 50, currentPage: page, needTemporality: false, needDynInfo: "{'needFindTemporality':true,'needAppointment':true}",
     })
     const d = r.data ?? r, list = Array.isArray(d.packages) ? d.packages : []
-    raw.push(...list.filter((x: any) => x && typeof x === 'object'))
+    const good = list.filter((x: any) => x && typeof x === 'object')
+    raw.push(...good)
+    items.push(...good.map(toParcel))
     if (!list.length || page >= Number(d.totalPage || 1)) break
+    if (enough(old?.items, seen)) { rest = old!.items.filter(x => !seen(x)); break }
     await new Promise<void>(ok => { setTimeout(ok, 1200) })
   }
-  const next = { t: Date.now(), items: raw.map(toParcel), shape: shapeOf(raw) }
+  const next = { t: Date.now(), items: [...items, ...rest], shape: shapeOf(raw) }
   if (who.state !== 'none' && loginState() === 'none') throw new ParcelError('login', '已退出登录')
   if (who.jar.unb !== current().jar.unb) throw new ParcelError('net', '账号换了，下拉重新查')
   raws.clear()
@@ -441,6 +449,36 @@ export function manIn(text: string): string | undefined {
 }
 /** 派件员的电话. 只认说到派件的那几句 */
 export const telIn = (text: string) => /派|送|快递员|业务员|小哥|骑手/.test(text) ? text.match(/(?:^|\D)(1[3-9]\d{9})(?!\d)/)?.[1] : undefined
+/** 平台自己写的预计送达 */
+export const ETA = /预计[^，。；,;]{1,24}?(?:送达|送到|到达)/
+/** 物流和操作记录. 里面的预计送达是旧话, 也可能是别的包裹的 */
+const PAST = /(logs|loglist|_trace|^(detail|trace|transit)list)$/i
+const WHEN = /\d|[今明后][天日晚早]|周|星期/, PROMISE = /付款|下单|拍下|发货|时间|送达.*送达/
+/** 在返回的内容里找预计送达, 没说哪天的不算. 平台怎么写就怎么用 */
+export function etaIn(o: any, steps: Step[] = []): string | undefined {
+  if (typeof o === 'string') {
+    const text = o.replace(/<[^>]+>/g, ''), m = text.match(ETA), got = m?.[0]
+    if (!got || !WHEN.test(got) || PROMISE.test(got) || steps.some(p => p.text.includes(got)) || (/到达$/.test(got) && /^\s*[【\[\u4e00-\u9fa5]/.test(text.slice(m.index! + got.length)))) return undefined          // 「预计明天到达上海转运中心」不是送到家
+    return got
+  }
+  for (const [k, v] of o && typeof o === 'object' ? Object.entries(o) : []) { const got = PAST.test(k) ? undefined : etaIn(v, steps); if (got) return got }
+}
+/** 排查用: 哪家没写预计送达时, 记下像预计时间的字段叫什么、长什么样. 只留说时间的那几个字, 数字打码, 别的只写多长 */
+const ETA_KEY = 'express.eta'
+const SAID = /(?:预计|承诺)?[\d\s:：~～至月日号时分点前后内早中晚上下午今明天周星期一二三四五六小-]{0,20}(?:送达|送到|到达|发货)/
+export function noEta(who: string, o: any): void {
+  const all = new Set<string>(), walk = (v: any, key: string) => {
+    if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, Array.isArray(v) ? key : k)
+    else if (/predict|expect|estimat|promis|arriv|forecast|(^|_)eta$/i.test(key) && v !== '' && v != null) {
+      const w = String(v), said = /^(true|false|[\d\s:/.-]+)$/.test(w) ? w : w.match(SAID)?.[0]
+      all.add(`${key.replace(/\d+/g, '#').slice(0, 40)}=${said?.replace(/\d/g, '0').slice(0, 30) ?? `文字${w.length}`}`)
+    }
+  }
+  walk(o, '')
+  const old = AppStorage.get<Record<string, string>>(ETA_KEY) ?? {}, now = [...all].slice(0, 12).join(' ') || '没有'
+  if (old[who] !== now) AppStorage.set(ETA_KEY, { ...old, [who]: now })
+}
+export const etaReport = () => Object.entries(AppStorage.get<Record<string, string>>(ETA_KEY) ?? {}).map(([who, w]) => `没写预计送达的 ${who}: ${w}`).join('\n')
 const traces = new Map<string, { t: number; data: Trace }>()
 export const cleanNo = (s: string) => s.replace(/\s/g, '').toUpperCase()
 export const isNo = (s: string) => /^[A-Z0-9-]{8,30}$/.test(cleanNo(s))
@@ -475,6 +513,7 @@ export async function loadTrace(no: string, force = false): Promise<Trace> {
     phone: str(p.companyList?.[0], 'companyContact') || undefined,
     status, steps, group: groupOf(str(p.status, 'statusCode').toUpperCase(), status),
   }
+  if (data.group === 'moving' && steps.length && !(data.eta = etaIn(p, steps))) noEta('菜鸟', p)
   if (data.steps.length) traces.set(mailNo, { t: Date.now(), data })
   return data
 }

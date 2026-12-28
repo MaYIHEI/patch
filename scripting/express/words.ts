@@ -25,7 +25,8 @@ const HOURS = /(\d{1,2}[:：]\d{2})(?::\d{2})?(?:\s*[-~～—至到]+\s*(\d{1,2}
 export function arrive(eta: string | undefined, now = new Date()): { day?: string; hours?: string } {
   if (!eta) return {}
   const text = eta.replace(/\s+/g, ' ').replace(/ ?([年月日]) ?/g, '$1').trim()
-  const full = text.match(/(?:(\d{4})[-/.年])?(\d{1,2})(?:[-/.]|月)(\d{1,2})日?/), word = text.match(/今[天日晚]|明[天日晚]|后天|(?:周|星期)[一二三四五六日天]/)?.[0]
+  // 「09:00-15:00」里的 00-15、「2-3天」都不是日期
+  const full = text.replace(/\d{1,2}[:：]\d{2}(?::\d{2})?/g, ' ').match(/(?:(\d{4})[-/.年])?(\d{1,2})(?:[-/.]|月)(\d{1,2})日?(?![\d天小个日内])/), word = text.match(/今[天日晚]|明[天日晚]|后天|(?:周|星期)[一二三四五六日天]/)?.[0]
   let day: string | undefined
   if (full) {
     const month = Number(full[2]) - 1, date = Number(full[3]), at = new Date(full[1] ? Number(full[1]) : now.getFullYear(), month, date)

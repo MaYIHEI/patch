@@ -1,7 +1,7 @@
 // 桌面和锁屏小组件的入口. 点出来的重画不联网
 import { Text, VStack, Widget } from "scripting"
 
-import { behind, dueAt, fillPics, refreshInBackground } from "./background"
+import { behind, cutShort, dueAt, fillPics, refreshInBackground } from "./background"
 import { refreshWidgetDataCacheFromStore } from "./dataStore"
 import { MB, drawing, log } from "./log"
 import { getLook, paintOf } from "./look"
@@ -17,8 +17,8 @@ async function run() {
   const family = Widget.family as Family, slot = `${family} ${Widget.parameter ?? ""}`, now = drawing(slot)
   log(`小组件 ${slot} 系统来叫了, ${MB()}`)          // 只有这句没有「画好」, 就是中途被停掉
   // 几个小组件会一起刷新, 只有一个去查. 别的先画上次的, 过一阵自己会换. 不在这里叫它们重画: 一起重画内存会超, 全都画不出来
-  // 上次查到一半被停掉的, 十五分钟后才又到时间, 那之前先把查到的画出来. 到时间了一定要查, 不看有没有被停过
-  const tap = justTapped(), ask = !tap && !justRedrawn() && Date.now() >= dueAt()
+  // 上次查到一半被停掉的, 接着查剩下的. 到时间了一定要查, 不看有没有被停过
+  const tap = justTapped(), ask = !tap && !justRedrawn() && (Date.now() >= dueAt() || await cutShort())
   let fewer = false          // 这次补到了图
   try {
     if (ask) {

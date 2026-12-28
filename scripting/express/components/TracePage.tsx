@@ -14,7 +14,7 @@ import { citiesOf, regionOf } from '../route'
 import { dyParcels, dyTrace } from '../douyin'
 import { stationOf } from '../stations'
 import { sfMan, sfParcels, sfTrace, sfTrack } from '../sf'
-import { SHOP_IDS, jdMan, jdMore, jdPhoto, orderPage, pickCode, seenTrace, shopParcels, shopTrace, stationIn, stationsRead } from '../shops'
+import { SHOP_IDS, catchUp, hide, jdMan, jdMore, jdPhoto, orderPage, pickCode, seenTrace, shopParcels, shopTrace, stationIn, stationsRead } from '../shops'
 import { isStore } from '../stores'
 import { UNSENT, delivering, loadTrace, manIn, postOf } from '../taobao'
 import type { Pack, Parcel, ParcelError, Step, Trace, Track } from '../taobao'
@@ -160,7 +160,11 @@ export function TracePage(props: { id: string; item?: Item }) {
     // 京东的订单信息要读几秒, 和物流一起开始读, 点进去就有
     if (own?.shop === 'jd' && hasOrder(own)) loadOrder(own).catch(() => { /* 点进去时会再读 */ })
     try {
-      const t = own ? await ofShop(own) : x?.shop === 'sf' ? await sfTrace(x, force) : await noTrace(no, force)
+      const ask = (now: boolean) => own ? ofShop(own) : x?.shop === 'sf' ? sfTrace(x, now) : noTrace(no, now)
+      let got = await ask(force)
+      // 十几分钟内查过的会直接拿来用, 列表里已经有更新的就真的再问一次
+      if (!own && !force && x?.last && (x.time ? catchUp(got, x) !== got : x.group === 'moving' && !got.steps.some(p => hide(p.text) === hide(x.last!)))) got = await ask(true).catch(() => got)
+      const t = catchUp(got, find())
       setData(old => t.steps.length || !old?.steps.length ? t : { ...t, ...old })          // 这次没查到的, 原来显示的留着
       if (own) changed()
       // 时间线先显示, 要在后台打开官网才有的后到

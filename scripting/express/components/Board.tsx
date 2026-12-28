@@ -88,7 +88,7 @@ function Station(props: { s: ReturnType<typeof byStation>[number]; act: Act }) {
 
 /** 今天送的 */
 function Now(props: { x: Item; act: Act }) {
-  const { x, act } = props, t = seenTrace(x), at = whereOf(x), guess = guessOf(t?.eta ?? x.eta), man = t?.courier || t?.tel
+  const { x, act } = props, t = seenTrace(x), at = whereOf(x), guess = guessOf(x.eta), man = t?.courier || t?.tel
   return (
     <Card also={more(x)}>
       <VStack alignment="leading" spacing={14}>
@@ -120,7 +120,7 @@ function Now(props: { x: Item; act: Act }) {
 
 /** 没有要取的, 第一件当主角. 样子和派送中那张一样, 时间更大, 多两条最新物流 */
 function Star(props: { x: Item; act: Act }) {
-  const { x, act } = props, [copied, setCopied] = useState(false), t = seenTrace(x), at = whereOf(x), guess = t?.guess || guessOf(t?.eta ?? x.eta)
+  const { x, act } = props, [copied, setCopied] = useState(false), t = seenTrace(x), at = whereOf(x), guess = t?.guess || guessOf(x.eta)
   const steps = t?.steps.length ? t.steps.slice(0, 2) : x.last ? [{ time: x.time ?? '', text: x.last }] : []
   return (
     <Card inner={18} also={more(x)}>
@@ -161,7 +161,7 @@ function Star(props: { x: Item; act: Act }) {
 
 /** 在路上的一条 */
 export function Way(props: { x: Item; open: (x: Item) => void }) {
-  const { x } = props, at = whereOf(x), guess = guessOf(seenTrace(x)?.eta ?? x.eta)
+  const { x } = props, at = whereOf(x), guess = guessOf(x.eta)
   return (
     <Button buttonStyle="plain" action={() => props.open(x)}>
       <VStack spacing={12} padding={14} contentShape="rect">
