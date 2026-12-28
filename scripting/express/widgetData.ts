@@ -1,11 +1,7 @@
 import type { PickupInfo } from "./types"
 import type { Tiles } from "./tiles"
 import { publishHome } from "./home"
-
-declare const Storage: {
-  get<T>(key: string): T | null
-  set<T>(key: string, value: T): boolean
-}
+import { Shared } from "./shared"
 
 export const WIDGET_DATA_KEY = "smsPickup_widget_data_cache_v1"
 export const WIDGET_ACTIONS_KEY = "smsPickup_widget_actions_v1"
@@ -20,16 +16,21 @@ export type WidgetDataCache = {
   moving: Moving[]
   tiles: Tiles
   parcelsAt?: number          // 最近一次从平台读到包裹的时间
+  newest?: number             // 最近一次有哪家查成的时间
+  by?: string                 // 哪个进程写的. 平台的列表两边各存各的, 靠这两样认出谁的旧
   updatedAt: number
+  said?: string               // 刚点过刷新的结果, 只在画的时候带上
 }
 
 export function loadWidgetData(): WidgetDataCache {
-  const cache = Storage.get<Partial<WidgetDataCache>>(WIDGET_DATA_KEY)
+  const cache = Shared.get<Partial<WidgetDataCache>>(WIDGET_DATA_KEY)
   return {
     items: cache?.items ?? [],
     moving: cache?.moving ?? [],
     tiles: cache?.tiles ?? { list: [], done: [], month: 0, relogin: 0 },
     parcelsAt: cache?.parcelsAt,
+    newest: cache?.newest,
+    by: cache?.by,
     updatedAt: cache?.updatedAt ?? 0,
   }
 }
@@ -37,7 +38,7 @@ export function loadWidgetData(): WidgetDataCache {
 export function saveWidgetData(next: Omit<WidgetDataCache, "updatedAt">) {
   // 首页是附带的, 写不进去也不能影响小组件
   try { publishHome(next.items, next.moving, next.parcelsAt) } catch (e) { console.error(e) }
-  return Storage.set(WIDGET_DATA_KEY, { ...next, updatedAt: Date.now() })
+  Shared.set(WIDGET_DATA_KEY, { ...next, updatedAt: Date.now() })
 }
 
 export function applyWidgetToggleToCache(code: string) {
@@ -51,30 +52,41 @@ export function clearWidgetCacheItems() {
 }
 
 export function appendWidgetAction(action: WidgetAction) {
-  const actions = Storage.get<WidgetAction[]>(WIDGET_ACTIONS_KEY) || []
+  const actions = Shared.get<WidgetAction[]>(WIDGET_ACTIONS_KEY) || []
   actions.push(action)
-  Storage.set(WIDGET_ACTIONS_KEY, actions.slice(-50))
+  Shared.set(WIDGET_ACTIONS_KEY, actions.slice(-50))
 }
 
 export function takeWidgetActions() {
-  const actions = Storage.get<WidgetAction[]>(WIDGET_ACTIONS_KEY) || []
-  Storage.set(WIDGET_ACTIONS_KEY, [])
+  const actions = Shared.get<WidgetAction[]>(WIDGET_ACTIONS_KEY) || []
+  Shared.set(WIDGET_ACTIONS_KEY, [])
   return actions
 }
 
 // 小组件上点开了什么. 每个尺寸和参数各记各的, 三分钟后回到默认
 export type View = { part?: number; page?: number; id?: string; n?: number }
-const VIEW_KEY = "express.view", TAP_KEY = "express.tap"
+const VIEW_KEY = "express.view", TAP_KEY = "express.tap", REDRAW_KEY = "express.redraw"
 export const VIEW_LIFE = 3 * 60_000
 type Views = Record<string, View & { t: number }>
 export function viewOf(slot: string): { view: View; until: number } | null {
-  const v = Storage.get<Views>(VIEW_KEY)?.[slot]
+  const v = Shared.get<Views>(VIEW_KEY)?.[slot]
   return v && Date.now() - v.t < VIEW_LIFE ? { view: v, until: v.t + VIEW_LIFE } : null
 }
 export function setView(slot: string, view: View) {
-  const now = Date.now(), live = Object.entries(Storage.get<Views>(VIEW_KEY) ?? {}).filter(([, v]) => now - v.t < VIEW_LIFE)
-  Storage.set(VIEW_KEY, { ...Object.fromEntries(live), [slot]: { ...view, t: now } })
+  const now = Date.now(), live = Object.entries(Shared.get<Views>(VIEW_KEY) ?? {}).filter(([, v]) => now - v.t < VIEW_LIFE)
+  Shared.set(VIEW_KEY, { ...Object.fromEntries(live), [slot]: { ...view, t: now } })
 }
 /** 点小组件引起的重画不能等网络 */
-export const tapped = () => Storage.set(TAP_KEY, Date.now())
-export const justTapped = () => Date.now() - (Storage.get<number>(TAP_KEY) ?? 0) < 15_000
+export const tapped = () => Shared.set(TAP_KEY, Date.now())
+export const justTapped = () => Date.now() - (Shared.get<number>(TAP_KEY) ?? 0) < 15_000
+/** App 里点了「立即刷新」: 只重画, 不去各家查, 缺的图照样补 */
+export const redrawing = () => Shared.set(REDRAW_KEY, Date.now())
+export const justRedrawn = () => Date.now() - (Shared.get<number>(REDRAW_KEY) ?? 0) < 15_000
+
+/** 点了刷新的结果, 写在更新时间旁边, 二十秒后去掉 */
+export type Said = { text: string; t: number; busy?: boolean }
+const SAID_KEY = "express.looked", SAID_LIFE = 20_000
+export const say = (x: Said) => Shared.set(SAID_KEY, x)
+const lastSaid = () => { const x = Shared.get<Said>(SAID_KEY); return x && Date.now() - x.t < SAID_LIFE ? x : null }
+export const saidNow = () => { const x = lastSaid(); return x?.text ? { text: x.text, until: x.t + SAID_LIFE } : null }
+export const looking = () => !!lastSaid()?.busy

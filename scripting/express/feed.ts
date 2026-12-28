@@ -1,22 +1,23 @@
 // 三页共用的包裹: 从各平台读、出错、正在读都在这里, 变了就叫各页重画
 import { useEffect, useState } from 'scripting'
 import { looked } from './background'
-import { getHomePickupsFromStore, refreshWidgetDataCacheFromStore } from './dataStore'
+import { getHomePickupsFromStore, outdated, refreshWidgetDataCacheFromStore } from './dataStore'
 import { dyAt, dyState, fillDy, loadDy } from './douyin'
 import { fcAt, fcState, loadBoxes } from './fengchao'
 import { loadUnsent } from './order'
 import { log } from './log'
 import { keepMap, keepShot, mapOf } from './map'
-import { allItems, refreshFollowed } from './parcels'
+import { allItems, readAt, refreshFollowed } from './parcels'
 import type { Item } from './parcels'
-import { loadBills, sfAt, sfCovers, sfParcels, sfState } from './sf'
+import { settings } from './remind'
+import { loadBills, sfAt, sfCovers, sfState } from './sf'
 import { STORE_IDS } from './stores'
-import { SHOP_IDS, fillJd, fillSteps, fillStores, fillWays, loadOrders, shopAt, shopState, syncPdd } from './shops'
+import { SHOP_IDS, fillJd, fillSteps, fillStores, fillWays, loadOrders, shopAt, shopState, syncPdd, wakeHw } from './shops'
 import type { ShopId } from './shops'
 import { ParcelError, cachedParcels, fillGoods, loadParcels, loginState } from './taobao'
 import { keepPics, lackPics } from './tiles'
 import { safeRefreshWidget } from './utils'
-import { loadWidgetData, tapped } from './widgetData'
+import { loadWidgetData, redrawing } from './widgetData'
 
 export type Source = 'taobao' | 'dy' | 'sf' | 'fc' | ShopId
 export const SOURCES: Source[] = ['taobao', 'jd', 'pdd', 'dy', 'sf', 'fc', ...SHOP_IDS.filter(id => id !== 'jd' && id !== 'pdd')]
@@ -66,13 +67,21 @@ export function load(force = false): Promise<void> {
   busy()
   return now
 }
-/** 只读一家, 不动别家: 刚登录好, 或者只更新这一家. 正在读的那次可能还没有它, 等完再读一次 */
+/** 没更新完就要退出时, 先把查到的给小组件. 更新完的已经给过了 */
+export const handOver = async () => { if (now) { await refreshWidgetDataCacheFromStore(); await safeRefreshWidget() } }
+/** 只读一家, 不动别家: 刚登录好, 或者只更新这一家. 小组件自己查过更新的, 就都读, 不然别家会被这边的旧的盖掉. 正在读的那次可能还没有它, 等完再读一次 */
 export function loadOne(id: Source): Promise<void> {
+  // 刚登录好的这家已经是新的, 所以看其他家
+  if (!now && outdated(Math.max(...SOURCES.filter(x => x !== id).map(timeOf)))) return load(true)
   const p: Promise<void> = (ones.get(id) ?? now ?? Promise.resolve()).then(() => read(true, id)).finally(() => { if (ones.get(id) === p) ones.delete(id); busy() })
   ones.set(id, p)
   busy()
   return p
 }
+/** 打开脚本、回到前台时自动查. 关了「打开就更新」的不查, 等下拉. 小组件按自己的时间查, 不受影响 */
+export const autoLoad = () => { if (settings().openLook) load() }
+/** 回到前台: 重读存着的, 小组件上点过「取到了」的跟着变. 小组件自己查过更新的, 这边看不到它查的, 重新查一次, 不拿旧的盖掉它 */
+export const resume = () => settings().openLook && outdated() ? load(true) : refreshWidgetDataCacheFromStore().then(() => reread())
 async function read(force: boolean, only?: Source) {
   const early = () => { if (!only) Storage.set(ASKED, Date.now() - 4 * 60_000) }, has = (id: Source) => !only || only === id
   early()
@@ -88,13 +97,13 @@ async function read(force: boolean, only?: Source) {
   // 各查各的, 一家出错不影响别家, 查完一家先显示一家
   await Promise.all([
     has('taobao') && (async () => { if (loginState() !== 'none') await loadParcels(force).then(() => { listed = true; again(); return loadUnsent(force) }).catch(failed('taobao')); await refreshFollowed(force) })().catch(failed('taobao')).then(again),
-    ...SHOP_IDS.filter(has).map(id => (async () => { if (id === 'pdd') await syncPdd(); if (shopState(id) === 'ok') await loadOrders(id, force, again) })().catch(failed(id)).then(again)),
+    ...SHOP_IDS.filter(has).map(id => (async () => { if (id === 'pdd') await syncPdd(); if (id === 'hw') await wakeHw(); if (shopState(id) === 'ok') await loadOrders(id, force, again) })().catch(failed(id)).then(again)),
     has('dy') && loadDy(force).catch(failed('dy')).then(again),
     has('sf') && loadBills(force).catch(failed('sf')).then(again),
     has('fc') && loadBoxes(force).catch(failed('fc')).then(again),
   ])
   if (Object.values(feed.errors).some(e => e?.kind === 'net')) early()
-  else if (!only) { Storage.set(ASKED, Date.now()); looked() }
+  else if (!only) { Storage.set(ASKED, Date.now()); looked(readAt()) }
   await refreshWidgetDataCacheFromStore()
   changed()
   // 小组件的图先存, 不等下面的物流. 有的人看一眼就退出
@@ -113,7 +122,7 @@ async function read(force: boolean, only?: Source) {
 /** 马上让桌面重画, 不去各家查. 缺的商品图下好了再画一次. 返回还缺几张 */
 export async function redrawWidgets(): Promise<number> {
   await refreshWidgetDataCacheFromStore()
-  const draw = () => { tapped(); safeRefreshWidget() }          // 当成点了一下, 小组件重画时也不联网
+  const draw = () => { redrawing(); safeRefreshWidget() }
   draw()
   const { tiles } = loadWidgetData()
   if (await keepPics(tiles)) draw()
@@ -124,6 +133,6 @@ export async function redrawWidgets(): Promise<number> {
 /** 退出一家以后, 它的包裹和提示都不要了 */
 export async function left() {
   set({ errors: {} })
-  await refreshWidgetDataCacheFromStore()
+  await refreshWidgetDataCacheFromStore(false, true)
   await changed()
 }

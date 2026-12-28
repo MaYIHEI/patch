@@ -1,5 +1,5 @@
 // 抖音商城: 抖音、极速版、头条这些 App 共用一套订单
-// - 登录: 用户在抖音官方的登录页里自己收验证码. 页面嵌在 components/DouyinLogin.tsx 里
+// - 登录: 用户在抖音官方的登录页里自己收验证码. 页面在 components/SiteLogin.tsx 里跟着走
 // - 订单先问抖音商城现在用的接口, 没给再问官方订单网页用的那个. 运单号、整条物流和订单详情只有后一套有
 // - 只带登录 Cookie, 不带签名, 不写设备编号. 平台不给就停, 不绕
 // - 登录只存 Keychain, 只发给抖音自家的订单接口. 收货人不存
@@ -21,7 +21,8 @@ type Cookies = { name: string; value: string; domain: string }[]
 type Login = { cookie: string; state: 'ok' | 'expired'; since: number }
 /** 单独问到的运单号和物流 */
 type Way = { t: number; no: string; company?: string; steps: Step[]; signed: boolean; code?: string; station?: string }
-type Orders = { t: number; items: Parcel[]; ways: Record<string, Way>; shape: string }
+/** part: 「全部」还没翻完就断了, 下次打开接着查, 不等半小时 */
+type Orders = { t: number; items: Parcel[]; ways: Record<string, Way>; shape: string; part?: boolean }
 
 const readLogin = (): Login | null => { const raw = Keychain.get(KEY); return raw ? JSON.parse(raw) as Login : null }
 const saveLogin = (x: Login) => { if (!Keychain.set(KEY, JSON.stringify(x))) throw new ParcelError('net', '登录信息没能存进钥匙串') }
@@ -177,11 +178,11 @@ let turned: string[] = []          // 排查用: 每一栏每页几单
 let last = ''              // 排查用: 查成过一次但认不出的
 
 type Read = Omit<Orders, 'ways'> & { ids: string[]; cut: boolean }
-/** quick: 小组件在后台查, 时间很短, 「全部」只看一页, 另外两栏两页 */
-async function read(cookie: string, quick = false): Promise<Read> {
+/** quick: 小组件在后台查, 时间很短, 「全部」只看一页, 另外两栏两页. half: 没签收的两栏读完就先给一次 */
+async function read(cookie: string, quick = false, half?: (x: Read) => void): Promise<Read> {
   // 「全部」里最近的可能都签收了, 所以「待收货」单独问. 两边都有的合在一起看
   turned = []
-  const now = await askAll(cookie, (c, tab: number) => askPages(c, tab, tab ? quick ? 2 : 8 : quick ? 1 : 4, quick), [3, 2, 0]), a = now.data && digest('新接口', now)
+  const now = await askAll(cookie, (c, tab: number) => askPages(c, tab, tab ? quick ? 2 : 8 : quick ? 1 : 4, quick), [3, 2, 0], data => { const x = digest('新接口', { data, cut: true }); if (x.items.length) half?.(x) }), a = now.data && digest('新接口', now)
   if (a && (a.items.length || !a.count)) return a
   const old = await askAll(cookie, askPage, ['delivery', 'all']), b = old.data && digest('网页接口', old)
   // 网页接口常常是空的, 不能当成真的没有. 它给的也不全
@@ -210,10 +211,11 @@ async function askPages(cookie: string, tab: number, max: number, quick: boolean
   return { data: list, cut }
 }
 /** 几栏挨个问, 第一栏没给就算没给 */
-async function askAll<T>(cookie: string, one: (cookie: string, tab: T) => Promise<Got>, tabs: T[]): Promise<Got> {
+async function askAll<T>(cookie: string, one: (cookie: string, tab: T) => Promise<Got>, tabs: T[], half?: (data: any[]) => void): Promise<Got> {
   const data: any[] = []
   let cut = false
   for (const [i, tab] of tabs.entries()) {
+    if (i === 2) half?.(data.flat())
     if (i) await rest()
     const x = await one(cookie, tab)
     if (!x.data && !data.length) return x
@@ -243,10 +245,12 @@ export async function acceptDy(all: Cookies): Promise<void> {
   if (!loggedIn(all)) throw new ParcelError('login', '还没登录成功，再试一次')
   const cookie = [...new Map(ours(all).map(c => [c.name, c.value]))].map(([k, v]) => `${k}=${v}`).join('; ')
   log('抖音: 官网登录好了')
-  let got: Read
-  try { got = await read(cookie) } catch (e) { throw e instanceof ParcelError && e.kind === 'login' ? new ParcelError('net', '官网登录成功了，但抖音的订单接口不认这个登录。请在「我的」里导出排查信息发给作者') : e }
+  let got: Read | undefined
+  // 只是没连上的, 登录是好的, 留着. 重新登录又要短信又要扫码
+  try { got = await read(cookie) } catch (e) { if (e instanceof ParcelError && e.kind !== 'net') throw e.kind === 'login' ? new ParcelError('net', '官网登录成功了，但抖音的订单接口不认这个登录。请在「我的」里导出排查信息发给作者') : e }
   saveLogin({ cookie, state: 'ok', since: Date.now() })
-  AppStorage.set(KEY, { t: got.t, items: got.items, shape: got.shape, ways: {} })
+  if (got) AppStorage.set(KEY, { t: got.t, items: got.items, shape: got.shape, ways: {} })
+  else AppStorage.remove(KEY)
 }
 
 function joined(): Parcel[] {
@@ -280,14 +284,16 @@ export function dyReport(): string {
 
 export async function loadDy(force = false, quick = false): Promise<void> {
   const old = orders(), login = readLogin()
-  if (login?.state !== 'ok' || (old && Date.now() - old.t < (force ? 60_000 : TTL))) return
+  if (login?.state !== 'ok' || (old && Date.now() - old.t < (force || old.part ? 60_000 : TTL))) return
   const same = () => readLogin()?.cookie === login.cookie          // 查的途中可能退出或换了账号
-  try {
-    const got = await read(login.cookie, quick)
+  const keep = (got: Read, part?: boolean) => {
     // 没读全的, 这次没看到的留着
     if (got.cut) got.items.push(...(orders()?.items ?? []).filter(x => !got.ids.includes(x.order!)))
     const ids = new Set(got.items.map(x => x.order))
-    if (same()) AppStorage.set(KEY, { ...orders(), t: got.t, items: got.items, shape: got.shape, ways: Object.fromEntries(Object.entries(orders()?.ways ?? {}).filter(([id]) => ids.has(id))) })
+    if (same()) AppStorage.set(KEY, { ...orders(), t: got.t, items: got.items, shape: got.shape, part, ways: Object.fromEntries(Object.entries(orders()?.ways ?? {}).filter(([id]) => ids.has(id))) })
+  }
+  try {
+    keep(await read(login.cookie, quick, x => keep(x, true)))
   } catch (e) {
     if (e instanceof ParcelError && e.kind === 'login' && same()) saveLogin({ ...login, state: 'expired' })
     throw e

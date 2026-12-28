@@ -1,6 +1,5 @@
 // 全部已签收, 和搜索
 import { VStack, useEffect, useMemo, useState } from 'scripting'
-import { FONT } from '../design'
 import { SOURCES, load, loadOne, useFeed } from '../feed'
 import type { Source } from '../feed'
 import { SOURCE_NAMES, sourcesOf } from '../history'
@@ -51,12 +50,13 @@ export function AllPage() {
 export const found = (x: Item, text: string) => text.toUpperCase().split(/\s+/).filter(Boolean).every(w => [x.title, x.note, x.station, x.station && stationName(x.station), x.company, x.no, x.code, x.last, ...sourcesOf(x).map(k => SOURCE_NAMES[k]), personOf(x.to)].some(v => v?.toUpperCase().includes(w)))
 export function SearchPage() {
   const { items } = useFeed(), [hold] = useState(newHold), open = useOpener(hold), [text, setText] = useState(''), [only, setOnly] = useState(''), n = useRoom(only)
-  const pills = pillsOf(items), seen = items.filter(x => found(x, text) && picked(x, only)), { wait, move, done } = sortOut(seen)
+  const pills = pillsOf(items), seen = items.filter(x => found(x, text) && picked(x, only)), { wait, move, unsent, done } = sortOut(seen)
   const part = (title: string, all: Item[]) => all.length ? <VStack key={title} spacing={8}><Title text={title} more={`${all.length} 件`} /><Rows lazy left={74} slide={all.slice(0, n).map(more)}>{all.slice(0, n).map(x => <Line key={idOf(x)} x={x} open={open} />)}</Rows></VStack> : null
   return (
     <Page title="搜索" behind={<Door hold={hold} />} find={{ value: text, onChanged: setText, prompt: '商品、单号、驿站、取件码' }} {...float(pills, only, setOnly)}>
       {part('待取', wait)}
       {part('在路上', move)}
+      {part('待发货', unsent)}
       {part('已签收', done)}
       {seen.length ? null : <Empty icon="magnifyingglass" title="没有符合的包裹" text={text || only ? '换个词试试，或者选「全部」。' : '登录账号或加单号后，就能在这里搜。'} />}
     </Page>

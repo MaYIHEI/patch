@@ -5,8 +5,9 @@ import { GAP } from '../design'
 import { load, loadOne, stateOf, toError, useFeed } from '../feed'
 import type { Source } from '../feed'
 import { Fix } from '../kit'
-import { LOGIN_URL, ParcelError } from '../taobao'
-import { openInPage, openTaobao, verifyInPage } from './Official'
+import { ParcelError } from '../taobao'
+import { openInPage, verifyInPage } from './Official'
+import { openSignIn } from './SiteLogin'
 
 export { toError }
 
@@ -16,7 +17,7 @@ export function Trouble(props: { name?: string; error: ParcelError; onLogin?: ()
   const [note, setNote] = useState('')
   const run = (work: () => Promise<unknown>) => async () => { setNote(''); try { await work(); props.retry() } catch (e) { setNote(toError(e).message) } }
   const sub = note || message
-  return kind === 'login' ? <Fix title={`${props.onLogin ? name : '淘宝'}要重新登录`} sub={sub} button="去登录" act={props.onLogin ?? run(() => openTaobao(LOGIN_URL, '登录好了点右上角'))} />
+  return kind === 'login' ? <Fix title={`${props.onLogin ? name : '淘宝'}要重新登录`} sub={sub} button="去登录" act={props.onLogin ?? run(() => openSignIn('taobao'))} />
     : kind === 'verify' && (url || props.onVerify) ? <Fix title={`${name}要验证一下`} sub={sub} button="去验证" act={run(() => props.onVerify ? props.onVerify() : verifyInPage(url!))} />
       : <Fix title="没读到" sub={sub} button="再试一次" act={props.retry} />
 }

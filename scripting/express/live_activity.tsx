@@ -1,5 +1,5 @@
 // 锁屏和灵动岛上的取件码 (实时活动). 官方要求单独一个文件
-import { Button, HStack, Image, LiveActivity, LiveActivityUI, LiveActivityUIExpandedBottom, LiveActivityUIExpandedLeading, LiveActivityUIExpandedTrailing, Script, Spacer, Text, VStack } from 'scripting'
+import { Button, HStack, Image, LiveActivity, LiveActivityUI, LiveActivityUIExpandedBottom, LiveActivityUIExpandedLeading, LiveActivityUIExpandedTrailing, Spacer, Text, VStack } from 'scripting'
 import { TogglePickedIntent } from './app_intents'
 import type { PickupInfo } from './types'
 import { settings } from './remind'

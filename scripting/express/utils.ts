@@ -4,6 +4,7 @@ import type { Config } from "./types"
 import { importAnyDataToStore, refreshWidgetDataCacheFromStore, resetBusinessDataStore } from "./dataStore"
 import { resetMarks } from "./parcels"
 import { settings } from "./remind"
+import { Shared } from "./shared"
 import { DEFAULTS_KEY, LOOK_KEY, PHOTO_KEY } from "./look"
 import { refreshLock } from "./live_activity"
 
@@ -22,14 +23,14 @@ export function loadConfig(): Config {
 }
 
 export function saveConfig(next: Partial<Config>) {
-  Storage.set(CONFIG_KEY, { ...loadConfig(), ...next })
+  Shared.set(CONFIG_KEY, { ...loadConfig(), ...next })
   return refreshWidgetDataCacheFromStore()
 }
 
 export async function resetConfig() {
-  Storage.remove(CONFIG_KEY)
+  Shared.remove(CONFIG_KEY)
   Storage.remove(INTENT_DATA_KEY)
-  for (const key of ["express.stations", "express.people", "express.log", "express.events", "express.seen", "express.live.seen", "express.codes", LOOK_KEY, DEFAULTS_KEY, PHOTO_KEY, "express.map.shot", "express.map.shot.light", "express.map.shot.dark"]) Storage.remove(key)
+  for (const key of ["express.stations", "express.people", "express.log", "express.events", "express.events.widget", "express.seen", "express.live.seen", "express.codes", LOOK_KEY, DEFAULTS_KEY, PHOTO_KEY, "express.map.shot", "express.map.shot.light", "express.map.shot.dark"]) Shared.remove(key)
   resetMarks()
   await resetBusinessDataStore()
 }
@@ -44,6 +45,9 @@ export function safeRefreshWidget(): Promise<void> {
   } catch {}
   return lock
 }
+
+/** 更新间隔怎么写 */
+export const everyText = (h: number) => Number.isInteger(h) ? `${h} 小时` : `${Math.round(h * 60)} 分钟`
 
 export function ago(dateStr: string | null | undefined) {
   const d = new Date(dateStr || NaN)

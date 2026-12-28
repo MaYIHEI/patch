@@ -2,7 +2,7 @@
 // 读法移植自 Halo0sama/ExpressAssistant 和 xianhe51920/handycode (都是 MIT, 见 LICENSE)
 // - 登录 Cookie 只存 Keychain, 只放回各自官方域名的网页里
 // - 网页要登录或验证时就停下, 由用户在官方页面里自己完成
-import { fetch } from 'scripting'
+import { Script, fetch } from 'scripting'
 import { cookieFor, directReport, forgetDirect, jdDetail, jdMap, jdPack, jdPage, jdTrack, pddAsk, pddFresh, pddPage } from './direct'
 import { log, place } from './log'
 import { ownKey } from './parcels'
@@ -78,9 +78,11 @@ export const jdCookie = () => { const x = readLogin('jd'); return x?.state === '
 
 export function shopLogout(id: ShopId) {
   Keychain.remove(keyOf(id))
+  if (id === 'hw') Keychain.remove(HW_KEY)
   renew(id)
-  AppStorage.remove(keyOf(id))
-  if (id === 'jd' || id === 'pdd') AppStorage.remove(HINTS[id])
+  // 小组件里也会走到这里, 那里删的留不住, 写空
+  AppStorage.set(keyOf(id), null)
+  if (id === 'jd' || id === 'pdd') AppStorage.set(HINTS[id], null)
   if (id === 'jd') { kdSigns.clear(); forgetMen() }
   for (const key of [BILLS_KEY, STEPS_KEY]) AppStorage.set(key, Object.fromEntries(Object.entries(AppStorage.get<Record<string, unknown>>(key) ?? {}).filter(([k]) => !k.startsWith(id + ':'))))
   AppStorage.set(WAYS_KEY, Object.fromEntries(Object.entries(ways()).filter(([k]) => !k.startsWith(id + ':'))))
@@ -141,7 +143,9 @@ export async function open(id: ShopId): Promise<Web> {
   await (web as any).addUserScript({ source: hookOf(id), injectionTime: 'documentStart' })
   if (id === 'pdd') await (web as any).addUserScript({ source: PDD_STATION, injectionTime: 'documentStart' })
   // 过期的不放, 否则登录页会当成已经登录
-  if (login?.state === 'ok') for (const c of login.cookies) await web.setCookie({ ...c, isSessionOnly: true })
+  // 华为要登录时只带账号中心那边的: 里面有「信任这个浏览器」的记号, 不带的话每次都要验证码
+  const lost = id === 'hw' && (login?.state !== 'ok' || login.refused), bring = lost ? login?.cookies.filter(c => SHOPS.hw.sso!.test(bare(c.domain))) : login?.state === 'ok' ? login.cookies : []
+  for (const c of bring ?? []) await web.setCookie({ ...c, isSessionOnly: true })
   eras.set(web, eraOf(id))
   return { web, caught, extra }
 }
@@ -153,7 +157,8 @@ const rooms: Record<string, Room> = {}
 const roomOf = (id: string) => rooms[id] ??= { warm: null, busy: false, stale: false, used: 0, line: Promise.resolve() }
 function drop(r: Room) { if (r.warm) { eras.delete(r.warm.web); r.warm.web.dispose() } r.warm = null; r.stale = false }
 /** 登录变了, 下次要重新开 */
-function renew(id: ShopId) { forgetDirect(id); era[id] = eraOf(id) + 1; for (const r of [roomOf(id), roomOf(`${id}:order`)]) if (r.busy) r.stale = true; else drop(r) }
+function renew(id: ShopId) { forgetDirect(id); era[id] = eraOf(id) + 1; reopen(id) }
+function reopen(id: ShopId) { for (const r of [roomOf(id), roomOf(`${id}:order`)]) if (r.busy) r.stale = true; else drop(r) }
 
 export async function visit<T>(id: ShopId, work: (web: WebViewController, caught: any[], extra: any[]) => Promise<T>, own: boolean | 'order' = id === 'pdd'): Promise<T> {
   if (own === true) {
@@ -190,6 +195,7 @@ async function keep(id: ShopId, web: WebViewController, seen: boolean): Promise<
   const cookies = (await web.getAllCookies()).filter(c => c.value && (from(c, site) || from(c, sso)))
     .map(({ name, value, domain, path, isSecure, isHTTPOnly }) => ({ name, value, domain, path, isSecure, isHTTPOnly }))
   if (cookie ? !cookies.some(c => c.name === cookie && from(c, site)) : !seen) return false
+  if (eras.has(web) && eras.get(web) !== eraOf(id)) return false          // 读 Cookie 的时候退出了
   const box = readLogin(id)?.box
   saveLogin(id, { cookies, state: 'ok', ...(box ? { box } : {}) })
   return true
@@ -392,17 +398,18 @@ async function quickJd(first: boolean, onEach: () => void): Promise<Parcel[]> {
 const LATE_KEY = 'express.pdd.late'
 /** 只更新京东快递的列表, 取件码和到站都在里面 */
 export const loadKd = async () => { if (shopState('jd') === 'ok') await quickJd(false, () => {}) }
-/** 后台用: 京东快递和各家订单, 只走直连, 不打开网页 */
+/** 后台用: 京东快递和各家订单, 只走直连, 不打开网页 (点箭头时华为过期了的除外). 调用了才开始查 */
 export function loadQuick(force = false) {
   const gap = force ? 60_000 : TTL
   const one = async (id: ShopId) => {
     if (id === 'pdd') await syncPdd()
+    if (id === 'hw') await wakeHw()
     if (shopState(id) !== 'ok' || refused(id) || Date.now() - shopAt(id) < gap) return
     if (!(isStore(id) ? await directOrders(id) : await directList(id as 'jd' | 'pdd', () => {}, false))) throw new ParcelError('net', `${SHOPS[id].name}这次没直接给`)
   }
   // 都查完才算完, 有一个没成就算没成
   const both = async (work: Promise<unknown>[]) => { const bad = (await Promise.allSettled(work)).find(r => r.status === 'rejected'); if (bad) throw (bad as PromiseRejectedResult).reason }
-  return { jd: both([Date.now() - (AppStorage.get<number>(KD_AT) ?? 0) < gap ? Promise.resolve() : loadKd(), one('jd')]), pdd: one('pdd'), stores: STORE_IDS.map(one) }
+  return { jd: () => both([Date.now() - (AppStorage.get<number>(KD_AT) ?? 0) < gap ? Promise.resolve() : loadKd(), one('jd')]), pdd: () => one('pdd'), stores: STORE_IDS.map(id => () => one(id)) }
 }
 
 // ── 小米、华为直连 ──────────────────────────────────────
@@ -507,9 +514,119 @@ async function walkHw(from: number): Promise<boolean> {
   // 小组件和脚本不在一起跑, 途中那边可能已经换了新的
   if (hwNow() !== was) return true
   if (got) learn('hw', from, jar)
-  else if (no) { const old = readLogin('hw'); if (old?.state === 'ok' && eraOf('hw') === from) saveLogin('hw', { ...old, refused: true }) }
+  else if (no) {
+    const old = readLogin('hw')
+    if (old?.state === 'ok' && eraOf('hw') === from) { saveLogin('hw', { ...old, refused: true }); return autoHw() }
+  }
   return got
 }
+
+// 账号中心的登录一两个小时就没, 只能重新登录. 用户愿意的话, 账号密码存进钥匙串, 过期了在后台打开官方登录页替他填
+const HW_KEY = 'express.hw.account'
+type HwAccount = { account: string; password: string; tried?: number; miss?: number; stop?: boolean }          // miss: 连着几次交了没反应, 三次就停. stop: 密码不对或要验证, 等用户自己来, 不再试
+const readHw = (): HwAccount | null => parsedText(Keychain.get(HW_KEY))
+const saveHw = (x: HwAccount) => { if (!Keychain.set(HW_KEY, JSON.stringify(x))) throw new ParcelError('net', '账号密码没能存进钥匙串') }
+/** 改用官方网页登录的, 可能换了账号, 也可能不想存. 留着的话过期后会登回以前那个 */
+export const forgetHw = () => Keychain.remove(HW_KEY)
+export const hwAccount = () => { const x = readHw(); return { account: x?.account ?? '', password: x?.password ?? '' } }
+/** 登录途中要验证码: 发去哪、页面怎么说、重发按钮上的字、上次填错的提示 */
+export type HwCode = { to: string; say: string; again: string; bad: string }
+/** 登录页的界面. 要验证码时叫 code, 用户做了什么每半秒来拿一次. 不认识的验证用 web 把官方页面给用户看, 关掉才返回 */
+export type HwAsk = { code: (now: HwCode) => void; take: () => { code: string } | 'again' | 'web' | 'stop' | null; trust: () => boolean; web: (web: WebViewController, asked: boolean) => Promise<void> }
+/** 按页面上的 ht 属性找东西. 名字来自官方登录页自己的脚本 */
+const HW_FIND = `if (!/^id\\d*\\.cloud\\.huawei\\.com$/.test(location.hostname) || location.protocol !== 'https:') return ''
+  var q = function (h) { return document.querySelector('[ht="' + h + '"]') }
+  var shown = function (e) { if (!e) return false; for (; e && e.nodeType === 1; e = e.parentElement) if (getComputedStyle(e).display === 'none') return false; return true }
+  var say = function (e) { return e ? (e.innerText || e.textContent || '').replace(/\\s+/g, ' ').trim() : '' }
+  var put = function (e, v) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, v); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })) }
+  var tap = function (h) { var e = q(h); if (e) (e.querySelector('.hwid-btn') || e).click() }
+  `
+const hwCode = (code: string) => `${HW_FIND}var one = q('input_authentication_authcode'), v = ${JSON.stringify(code)}
+  // 六个格子的那种会去掉和上次一样的数字, 先清空再填
+  var six = function (v) { for (var i = 0; i < 6; i++) { var e = q('input_code_' + (i + 1)); if (e) put(e, v[i] || '') } }
+  if (shown(one)) put(one, v); else { six(''); setTimeout(function () { six(v) }, 150) }
+  setTimeout(function () { tap('click_dialog_rightbtn') }, 500); return ''`
+const hwTap = (name: string) => `${HW_FIND}tap(${JSON.stringify(name)}); return ''`
+/** 在官方登录页里跑. 没点过登录就填好点一下, 点过就看页面怎么说 */
+const typeIn = (x: HwAccount, sent: boolean) => `${HW_FIND}if (${sent}) {
+    var bad = [].slice.call(document.querySelectorAll('.hwid-input-msg-error, .hwid-errorDiv')).filter(shown).map(function (e) { return (e.textContent || '').trim() }).filter(Boolean)[0] || ''
+    if (shown(q('click_login_trustBrowser_trust'))) return 'trust'
+    if (shown(q('text_common_simpleDialog_dialog'))) return 'verify'
+    if (shown(q('input_authentication_authcode')) || shown(q('input_code_1'))) return 'code:' + JSON.stringify({ to: say(document.querySelector('#accountDiv')).slice(0, 40), say: say(q('text_common_baseDialog_description')).slice(0, 90), again: say(q('click_authentication_getAuthcode')).slice(0, 20), bad: bad })
+    if (bad) return 'bad:' + bad
+    return ['input_pwdlogin_imgCode', 'text_common_baseDialog_dialog'].some(function (h) { return shown(q(h)) }) ? 'verify' : ''
+  }
+  var a = q('input_pwdlogin_account'), p = q('input_enter_password1'), go = q('click_pwdlogin_submitLogin')
+  if (!shown(a) || !shown(p)) { var to = q('click_smslogin_changeToPwd'); if (to) to.click(); return '' }
+  put(a, ${JSON.stringify(x.account)}); put(p, ${JSON.stringify(x.password)})
+  var b = go && (go.querySelector('.hwid-btn') || go)
+  if (!b || /hwid-disabled/.test(b.className)) return ''
+  b.click(); return 'sent'`
+/** 后台登录没有 ui, 要验证就算没成. 点了登录时叫 went. 返回有没有真的填过密码 */
+async function typeHw(x: HwAccount, ui?: HwAsk, went?: () => void): Promise<boolean> {
+  const from = eraOf('hw')
+  return visit('hw', async web => {
+    const host = () => (web.url ?? '').match(/^https:\/\/([\w.-]+)/)?.[1] ?? ''
+    const inside = async () => SHOPS.hw.site.test(host()) && (await web.getAllCookies()).some(c => c.name === 'euid' && c.value && SHOPS.hw.site.test(bare(c.domain)))
+    web.loadURL(SHOPS.hw.enter!)
+    const run = (js: string) => web.evaluateJavaScript<any>(js).then(r => String(r ?? ''), () => '')
+    let sent = 0, last = 0, typed = -9, ok = false, ask = false, asked = false, trusted = false          // last: 最近一次有动静. 填验证码时不催, 平时半分钟没动静就算没成
+    for (let i = 1, at = ''; i <= 1200 && i <= last + 60 && !ok && !ask; i++) {
+      await sleep(500)
+      if (ok = await inside()) break
+      const act = ui?.take()
+      if (act === 'stop') throw new ParcelError('login', '没登录完')
+      if (act === 'web') { ask = asked = true; break }
+      if (act) { await run(act === 'again' ? hwTap('click_authentication_getAuthcode') : hwCode(act.code)); last = i; if (act !== 'again') typed = i; continue }
+      const got = await run(typeIn(x, sent > 0)), now = got.split(':')[0]
+      if (now !== at && now) log(`华为商城登录: ${at = now}`)
+      if (got === 'sent') { sent = last = i; went?.() }
+      else if (ui && now === 'code') { const c = parsedText(got.slice(5)) as HwCode; ui.code(i > typed + 2 ? c : { ...c, bad: '' }); last = i }          // 刚填完时可能还是上一次的提示
+      else if (ui && got === 'trust') { if (!trusted) await run(hwTap(`click_login_trustBrowser_${ui.trust() ? 'trust' : 'dontTrust'}`)); trusted = true; last = i }
+      // 刚点完时可能还留着旧的提示
+      else if (now === 'bad' && i > sent + 2) throw new ParcelError('login', got.slice(4, 80))
+      else ask = got === 'verify' || now === 'code' || got === 'trust'
+    }
+    if (!ok && ui) { log('华为商城登录: 打开官方页面'); await ui.web(web, asked); ok = await inside() }
+    if (!ok) throw ui ? new ParcelError('login', '还没登录成功，再试一次') : ask ? new ParcelError('verify', '华为要验证') : new ParcelError('net', sent ? '登录后没反应' : '登录页没打开')
+    if (eraOf('hw') !== from) throw new ParcelError('login', '已经退出了')
+    if (!await keep('hw', web, true)) throw new ParcelError('login', '已经退出了')
+    return sent > 0
+  }, true)
+}
+/** 用户自己点的登录. 登录成了才存密码 */
+export async function loginHw(account: string, password: string, ui: HwAsk) {
+  // 还登录着时直接就进去了, 没核对过的密码不存
+  if (await typeHw({ account, password }, ui)) saveHw({ account, password })
+  const now = cached('hw')
+  if (now) AppStorage.set(keyOf('hw'), { ...now, t: 0 })
+  renew('hw')
+}
+let typing: Promise<boolean> | null = null
+const autoHw = () => typing ??= autoTypeHw().catch(e => { console.error(e); return false }).finally(() => { typing = null })
+async function autoTypeHw(): Promise<boolean> {
+  const x = readHw()
+  // 小组件里开不了网页. 点小组件上的箭头是在 App 的进程里跑 (app_intents), 可以开
+  if (!x || !/^(index|home_screen|app_intents)$/.test(Script.env ?? '')) return false
+  const tired = (x.miss ?? 0) > 2
+  if (x.stop || tired || Date.now() - (x.tried ?? 0) < 10 * 60_000) { log(`华为商城: 没用存着的密码登录, ${x.stop ? '上次密码不对或要验证' : tired ? '连着三次没反应' : '十分钟内试过'}`); return false }
+  log('华为商城: 开始用存着的密码登录')
+  // 点了登录才记时间. 还没点脚本就被关掉的不算, 下次打开接着试. 途中用户自己登录好了就不动他新存的
+  const from = eraOf('hw'), done = (miss = x.miss, stop?: boolean) => { if (eraOf('hw') === from && readHw()?.password === x.password) saveHw({ ...x, tried: Date.now(), miss, stop }) }
+  let went = false
+  try { await typeHw(x, undefined, () => { went = true; done() }) } catch (e) {
+    const { kind, message } = e as ParcelError
+    log(`华为商城: 用存着的密码没登录成, ${message}`)
+    done((x.miss ?? 0) + (went ? 1 : 0), kind === 'login' || kind === 'verify')
+    return false
+  }
+  done(0)
+  reopen('hw')
+  log('华为商城: 用存着的密码登录好了')
+  return true
+}
+/** 以前就过期了的, 打开脚本时先试着登录 */
+export const wakeHw = async () => { if (refused('hw') || shopState('hw') === 'expired') await autoHw() }
 /** 和官方网页发一样的请求, 只带那个网址自己的 Cookie. 返回里补上网址, 和从网页抄到的一样读 */
 async function postStore(id: StoreId, q: Ask, from: number): Promise<any> {
   const { site, orders } = SHOPS[id], cookies = readLogin(id)?.cookies ?? [], was = hwNow(), origin = orders.match(/^https:\/\/[^/]+/)![0]

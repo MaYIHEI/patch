@@ -1,9 +1,10 @@
 // 把淘宝、京东、拼多多、官方商城、抖音、顺丰、丰巢的包裹、关注的单号、短信取件码合成一份, 同一件只留一条
-import { ParcelError, UNSENT, cachedParcels, loadTrace, loginState, parcelsWithGoods } from './taobao'
+import { ParcelError, UNSENT, cachedParcels, loadTrace, loginState, parcelsWithGoods, tidy } from './taobao'
 import type { Parcel, Trace } from './taobao'
 import { dyAt, dyParcels, dyState } from './douyin'
 import { fcAt, fcParcels, fcState } from './fengchao'
 import { sfAt, sfOwn, sfParcels, sfState } from './sf'
+import { Shared } from './shared'
 import { SHOP_IDS, groupBy, kdTrace, pickCode, refused, shopAt, shopParcels, shopState, stationIn } from './shops'
 import { stationName } from './stations'
 import type { PickupInfo } from './types'
@@ -20,15 +21,18 @@ export const ownKey = (x: Parcel) => x.order ? x.part ? `${x.order}/${x.no}` : x
 /** 按上面的编号记的: 备注、关注、自己标的已取 */
 type Mark = { code?: string; typed?: { code: string; t: number }; note?: string; follow?: boolean; picked?: number; seen?: Parcel; t?: number }
 type Book = Record<string, Mark>
-export type Item = Parcel & { from: 'account' | 'follow' | 'sms'; note?: string; picked?: boolean; pickedAt?: number; sms?: string; key?: string; keys?: string[]; sources?: string[] }
+export type Item = Parcel & { from: 'account' | 'follow' | 'sms'; note?: string; picked?: boolean; pickedAt?: number; sms?: string; key?: string; sources?: string[] }
 // keys 是这件用过的全部编号, 合并以后也认得出原来的备注; sms 是短信里写的
 
-const book = () => AppStorage.get<Book>(BOOK_KEY) ?? {}
+// 一次要给每件都看一眼, 三百毫秒内不重读
+let held: { all: Book; t: number } | null = null
+const book = () => (held && Math.abs(Date.now() - held.t) < 300 ? held : held = { all: Shared.get<Book>(BOOK_KEY) ?? {}, t: Date.now() }).all
 export const markOf = (no: string): Mark => book()[no] ?? {}
 export function setMark(no: string, change: Partial<Mark>) {
-  const all = book()
+  const all = Shared.get<Book>(BOOK_KEY) ?? {}
   all[no] = { ...all[no], ...change }
-  AppStorage.set(BOOK_KEY, Object.fromEntries(Object.entries(all).filter(([, m]) => m.follow || m.note || (m.typed && Date.now() - m.typed.t < PICKED_KEEP) || (m.picked && Date.now() - m.picked < PICKED_KEEP))))
+  held = null
+  Shared.set(BOOK_KEY, Object.fromEntries(Object.entries(all).filter(([, m]) => m.follow || m.note || (m.typed && Date.now() - m.typed.t < PICKED_KEEP) || (m.picked && Date.now() - m.picked < PICKED_KEEP))))
 }
 
 /** 接口给的时间有「2026-12-20 10:00:00」和毫秒两种 */
@@ -102,8 +106,16 @@ export function allItems(sms: PickupInfo[]): Item[] {
   const here = new Set(items.filter(x => x.group === 'pickup').flatMap(x => [ownKey(x), ...x.keys ?? []])), ended = new Set(items.filter(x => x.group === 'done').flatMap(x => [ownKey(x), ...x.keys ?? []]))
   const used = Object.entries(codes()).filter(([k]) => ended.has(k) || (k.startsWith('fc:') && !here.has(k) && fcState() === 'ok')).map(([, c]) => c)
   const extra: Item[] = [], rest: PickupInfo[] = []
+  const texted = (s: PickupInfo): Item => ({
+    no: '', company: '短信', title: s.courier || '快递包裹', group: 'pickup', status: '待取', code: s.code,
+    station: s.courier || undefined, last: s.snippet || undefined, time: s.date || s.importedAt || undefined, from: 'sms',
+  })
   for (const s of sms) {
-    if (s.picked) continue
+    if (s.picked) {
+      // 自己取走的也列在「已签收」. 平台里有同一件的, 只留平台那条
+      if (s.pickedAt && !items.some(x => same(x.code, s.code) || same(x.oldCode, s.code) || [ownKey(x), ...x.keys ?? [], x.no].some(k => Math.abs((all[k]?.picked ?? 0) - s.pickedAt!) < 60_000 && same(all[k].code, s.code))) && !used.some(c => same(c.code, s.code))) extra.push({ ...texted(s), group: 'done', status: '已取', picked: true, pickedAt: s.pickedAt })
+      continue
+    }
     const known = items.find(x => x.group === 'pickup' && same(x.code, s.code))
     if (known) { known.sms = s.snippet || undefined; continue }
     // 取件码会重复用, 收到短信之后才签收的才是同一件
@@ -116,15 +128,12 @@ export function allItems(sms: PickupInfo[]): Item[] {
     // 淘宝没给取件码的那件: 同一个驿站只有一件、一条短信时才敢对上
     const lone = items.filter(x => x.group === 'pickup' && !x.code && matches(x, s))
     if (lone.length === 1 && rest.filter(y => matches(lone[0], y)).length === 1) { lone[0].code = s.code; lone[0].sms = s.snippet || undefined; continue }
-    extra.push({
-      no: '', company: '短信', title: s.courier || '快递包裹', group: 'pickup', status: '待取', code: s.code,
-      station: s.courier || undefined, last: s.snippet || undefined, time: s.date || s.importedAt || undefined, from: 'sms',
-    })
+    extra.push(texted(s))
   }
   return [...items, ...extra].map(x => {
     // 换过编号的, 用记着东西的那个
     const key = [ownKey(x), ...x.keys ?? [], x.no, x.shop === 'jd' && x.no ? `jd:${x.no}` : ''].find(k => k && all[k]) || ownKey(x), m: Mark = all[key] ?? {}
-    x = { ...x, key }
+    x = { ...x, key, title: tidy(x.title), goods: x.goods?.map(g => ({ ...g, name: tidy(g.name) })), brief: x.brief && { ...x.brief, goods: x.brief.goods.map(g => ({ ...g, name: tidy(g.name) })) } }
     return m.picked && x.group !== 'done' ? { ...x, code: x.code ?? m.code, note: m.note, picked: true, pickedAt: m.picked, group: 'done', status: x.group === 'pickup' ? '已取' : '已收到' } : { ...x, note: m.note }
   })
 }
@@ -179,19 +188,24 @@ export async function refreshFollowed(force = false, direct?: boolean) {
   if (failed) throw failed
 }
 
-/** 显示的更新时间. 还有包裹没签收的几家里, 最久没查成的那家的. 登录过期的另外有提示, 不算 */
-export function readAt(): number | undefined {
+function times(): [string, number, Parcel[]][] {
   const tb = cachedParcels(), shops = shopParcels(), mine = Object.values(book()).filter(m => m.follow)
-  const all: [string, number, Parcel[]][] = [
+  return [
     [loginState(), tb?.t ?? 0, tb?.items ?? []], [dyState(), dyAt(), dyParcels()], [sfState(), sfAt(), sfParcels()], [fcState(), fcAt(), fcParcels()],
     ...SHOP_IDS.map((id): [string, number, Parcel[]] => [refused(id) ? 'expired' : shopState(id), shopAt(id), shops.filter(x => x.shop === id)]),
     ['ok', Math.max(0, ...mine.map(m => m.t ?? 0)), mine.flatMap(m => m.seen ?? [])],
   ]
+}
+/** 最近一次有哪家查成的时间 */
+export const newestAt = () => Math.max(...times().map(x => x[1]))
+/** 显示的更新时间. 还有包裹没签收的几家里, 最久没查成的那家的. 登录过期的另外有提示, 不算 */
+export function readAt(): number | undefined {
+  const all = times()
   const due = all.filter(([state, t, items]) => state === 'ok' && t && items.some(x => x.group !== 'done')).map(x => x[1])
   return (due.length ? Math.min(...due) : Math.max(...all.map(x => x[1]))) || undefined
 }
 
-export const resetMarks = () => AppStorage.set(BOOK_KEY, {})
+export const resetMarks = () => { held = null; Shared.set(BOOK_KEY, {}) }
 
 const DAY = 86400_000
 /** 到站多久了. 一天半提醒, 三天算急 */

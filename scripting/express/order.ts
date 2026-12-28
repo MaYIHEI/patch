@@ -9,7 +9,7 @@ import { sfBill, sfParcels } from './sf'
 import { BILLS_KEY, directDetail, directOrder, eraOf, holder, jdTime, loadKd, orderShape, readOrder } from './shops'
 import type { ShopId } from './shops'
 import { hwStatus, isStore } from './stores'
-import { ParcelError, UNSENT_KEY, cachedParcels, call, loginJar, rawParcel, stamp, webImage } from './taobao'
+import { tidy, ParcelError, UNSENT_KEY, cachedParcels, call, loginJar, rawParcel, stamp, webImage } from './taobao'
 import type { Parcel, Unsent } from './taobao'
 
 export type Goods = { name: string; pic?: string; spec?: string; price?: string; num?: string }
@@ -148,7 +148,7 @@ export function tbOrder(r: any): OrderInfo | null {
   const yen = (v: unknown) => money(s(v).replace('￥', '¥')), pairs = (list: any): [string, unknown][] => arr(list).map(p => [s(p?.name).replace(/[:：]$/, ''), yen(p?.value)])
   // 新的详情页把商品放在 item 里, 旁边还有推荐的别的商品
   const items = of('item').map(f => f.item).filter(x => s(x?.title))
-  const goods = (items.length ? items : all).filter(f => s(f.title) && (f.priceInfo || f.quantity || f.skuText)).map(f => ({ name: s(f.title), pic: webImage(s(f.pic)), spec: (Array.isArray(f.skuText) ? f.skuText.map(s).join(' ') : s(f.skuText)) || undefined, price: yen(f.priceInfo?.actualTotalFee) || yen(f.priceInfo?.promotion) || yen(f.priceInfo?.original) || undefined, num: times(f.quantity) }))
+  const goods = (items.length ? items : all).filter(f => s(f.title) && (f.priceInfo || f.quantity || f.skuText)).map(f => ({ name: tidy(s(f.title)), pic: webImage(s(f.pic)), spec: (Array.isArray(f.skuText) ? f.skuText.map(s).join(' ') : s(f.skuText)) || undefined, price: yen(f.priceInfo?.actualTotalFee) || yen(f.priceInfo?.promotion) || yen(f.priceInfo?.original) || undefined, num: times(f.quantity) }))
   // 最上面的状态, 比如「交易成功」, 下面还有一行说明
   const tags = kept(of('labels').flatMap(f => arr(f.labels).map((p: any): [string, unknown] => [s(p?.name).replace(/[:：]$/, ''), p?.value])))
   const head = Object.entries(r?.data ?? {}).find(([k, v]: [string, any]) => /orderdetail_title/i.test(`${k} ${s(v?.tag)} ${s(v?.type)}`))?.[1] as any

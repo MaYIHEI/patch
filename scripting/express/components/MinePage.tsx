@@ -1,5 +1,5 @@
 // 我的: 上面是账号, 有问题的单独提出来, 下面是收了几件和两组设置
-import { Button, HStack, Image, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, Spacer, Text, VStack, ZStack, useEffect, useState } from 'scripting'
+import { Button, HStack, Image, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, Spacer, Text, VStack, Widget, ZStack, useEffect, useState } from 'scripting'
 import { accounts } from '../accounts'
 import { getAvatar } from '../avatar'
 import type { Avatar, Mood } from '../avatar'
@@ -13,7 +13,9 @@ import { people } from '../people'
 import { GAP_TOP, RING, wayOf } from '../sink'
 import { stationName, stations } from '../stations'
 import { sample } from '../styles/sample'
+import { installUpdate, newVersion } from '../update'
 import { loadWidgetData } from '../widgetData'
+import { everyText } from '../utils'
 import { agoOf, clockOf } from '../words'
 import { AccountsPage } from './AccountsPage'
 import { PeoplePage } from './PeoplePage'
@@ -87,14 +89,40 @@ const Stops = (props: { way: number; lift: number }) => (
   </VStack>
 )
 export function MinePage(props: { onClose: () => void; active: boolean }) {
-  const { items, loading, ready } = useFeed(), { cfg, change, again } = useConfig(), [open, setOpen] = useState(false), [avatar, setOwn] = useState(getAvatar), [drawn, setDrawn] = useState(''), { sink, full, scroll } = useSink()
+  const { items, loading, ready } = useFeed(), { cfg, change, again } = useConfig(), [open, setOpen] = useState(false), [avatar, setOwn] = useState(getAvatar), [drawn, setDrawn] = useState(''), [fresh, setFresh] = useState(''), { sink, full, scroll } = useSink()
   useEffect(() => { if (!ready) reread() }, [])
-  const named = people(items).filter(p => p.name), n = stations().length, sms = items.filter(x => x.from === 'sms').length
+  const named = people(items).filter(p => p.name), n = stations().length, sms = items.filter(x => x.from === 'sms' && x.group === 'pickup').length
   async function redraw() {
     setDrawn('正在刷新')
     const lack = await redrawWidgets().catch(e => { console.error(e); return -1 })
     if (!lack) HapticFeedback.notificationSuccess()
     setDrawn(lack < 0 ? '没刷新成' : lack ? `还缺 ${lack} 张图` : `${clockOf(Date.now())} 已刷新`)
+  }
+  async function checkUpdate() {
+    setFresh('正在检查')
+    try {
+      const v = await newVersion()
+      if (!v) return setFresh('已是最新')
+      setFresh(`有新版 ${v}`)
+      if (!await Dialog.confirm({ title: `有新版 ${v}`, message: `现在是 ${Script.metadata.version}。登录、备注和设置都会保留。`, confirmLabel: '更新', cancelLabel: '以后再说' })) return
+      setFresh('正在更新')
+      await installUpdate(v)
+      Widget.reloadAll()
+      const home = Script.env === 'home_screen'
+      setFresh(`已更新到 ${v}`)
+      await Dialog.alert({ title: `已更新到 ${v}`, message: home ? '长按 Scripting 底部的首页图标，点 Reload 换成新版。' : '点确定退出，再打开就是新版。' })
+      if (!home) Script.exit()
+    } catch (e) {
+      setFresh('')
+      Dialog.alert({ title: '没更新成', message: (e as Error).message })
+    }
+  }
+  /** 自己填几分钟. 再短系统也不会来叫 */
+  async function ownEvery() {
+    const text = await Dialog.prompt({ title: '多少分钟更新一次', message: '最短 10 分钟，最长 1440 分钟（一天）。间隔越短查得越勤，平台可能要求验证，系统也会限制小组件一天更新的次数。', defaultValue: String(Math.round(cfg.every * 60)), selectAll: true, keyboardType: 'numberPad', cancelLabel: '取消', confirmLabel: '好' })
+    const n = Math.round(Number(text))
+    if (text === null || !(n > 0)) return change({})          // 菜单换回原来那个
+    change({ every: Math.min(1440, Math.max(10, n)) / 60 })
   }
   /** 打开时先截一张, 没有 PRO 就不开. 没有在路上的件时截示例那条. 报 take failed 是有 PRO、苹果地图没给图: 照样打开, 每次更新包裹会再截 */
   async function realMap(on: boolean) {
@@ -129,10 +157,13 @@ export function MinePage(props: { onClose: () => void; active: boolean }) {
           <ActionRow icon="arrow.clockwise" title="立即刷新小组件" sub="马上重画，补上缺的商品图" value={drawn} disabled={drawn === '正在刷新'} action={() => { redraw() }} />
           <NavRow icon="square.grid.2x2" title="样式库和外观" value={lookName()} destination={<WidgetsPage />} />
           <ToggleRow icon="map" title="真实地图" pro sub="「路线图」那款用" value={cfg.realMap} onChanged={realMap} />
-          <PickerRow icon="clock" title="更新间隔" value={cfg.every} options={[1, 2, 4, 6].map(h => [h, `${h} 小时`] as [number, string])} onChanged={h => { change({ every: h }) }} />
+          <ToggleRow icon="arrow.down.app" title="打开脚本就更新" sub="关掉后下拉才更新，小组件照常自己更新" value={cfg.openLook} onChanged={v => { change({ openLook: v }) }} />
+          <PickerRow icon="clock" title="更新间隔" value={cfg.every} options={[...[...new Set([1, 2, 4, 6, cfg.every])].sort((a, b) => a - b).map(h => [h, everyText(h)] as [number, string]), [0, '自定义…']]} onChanged={h => { h ? change({ every: h }) : ownEvery() }} />
         </Group>
-        <Rows><NavRow icon="gearshape" title="更多设置" destination={<MorePage />} /></Rows>
-        <Text font={FONT.tag} foregroundStyle="tertiaryLabel" padding={{ top: 8 }} frame={{ maxWidth: 'infinity' }}>{`版本 ${Script.metadata.version}`}</Text>
+        <Rows>
+          <NavRow icon="gearshape" title="更多设置" destination={<MorePage />} />
+          <ActionRow icon="arrow.down.circle" title="检查更新" value={fresh || `版本 ${Script.metadata.version}`} disabled={/^正在/.test(fresh)} action={() => { checkUpdate() }} />
+        </Rows>
       </Page>
     </NavigationStack>
   )

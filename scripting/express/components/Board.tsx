@@ -1,4 +1,4 @@
-// 包裹页的看板: 待取按驿站一张卡, 派送中一张大卡, 在路上的是长条, 已签收左右划. 点哪件都进详情
+// 包裹页的看板: 待取按驿站一张卡, 派送中一张大卡, 在路上的是长条, 待发货的是矮一点的一行, 已签收左右划. 点哪件都进详情
 import { Button, Circle, HStack, Image, Menu, RoundedRectangle, ScrollView, Spacer, Text, VStack, useState } from 'scripting'
 import { FONT, GAP } from '../design'
 import { hideOnLock, onLock, showOnLock } from '../live_activity'
@@ -19,8 +19,8 @@ export type Act = { open: (x: Item) => void; all: () => void; station: (id: stri
 export const endedAt = (x: Item) => x.pickedAt ?? timeMs(x.time || x.ordered) ?? 0
 const whenOf = (x: Item) => endedAt(x) ? dayOf(endedAt(x)) : ''
 export const sortOut = (items: Item[]) => {
-  const move = items.filter(x => x.group === 'moving')
-  return { wait: items.filter(x => x.group === 'pickup'), move, now: move.filter(x => stage(x) === 4), rest: move.filter(x => stage(x) !== 4), done: items.filter(x => x.group === 'done').sort((a, b) => endedAt(b) - endedAt(a)) }
+  const all = items.filter(x => x.group === 'moving'), move = all.filter(x => stage(x) !== 1)
+  return { wait: items.filter(x => x.group === 'pickup'), move, now: move.filter(x => stage(x) === 4), rest: move.filter(x => stage(x) !== 4), unsent: all.filter(x => stage(x) === 1), done: items.filter(x => x.group === 'done').sort((a, b) => endedAt(b) - endedAt(a)) }
 }
 
 /** 待取的一行. 打勾只动这一行, 停一下看清楚再收走 */
@@ -226,15 +226,19 @@ const Done = (props: { items: Item[]; act: Act }) => (
 )
 
 export function Board(props: { items: Item[]; act: Act }) {
-  const { act } = props, { wait, move, done, now, rest } = sortOut(props.items), star = !wait.length && !now.length ? move[0] : undefined, way = star ? move.filter(x => x !== star) : rest
+  const { act } = props, { wait, done, now, rest, unsent } = sortOut(props.items), star = !wait.length && !now.length ? rest[0] : undefined, way = star ? rest.slice(1) : rest
   return (
     <VStack alignment="leading" spacing={GAP}>
       {wait.length ? <VStack key="wait" spacing={GAP}>{byStation(wait).map(s => <Station key={s.name} s={s} act={act} />)}</VStack> : null}
       {now.length ? <VStack key="now" spacing={GAP}>{now.map(x => <Now key={idOf(x)} x={x} act={act} />)}</VStack> : null}
-      {star ? <Star key={`star-${idOf(star)}`} x={star} act={act} /> : null}
-      {way.length ? <VStack key="rest" spacing={GAP}>
-        <Title text="在路上" more={`${way.length} 件`} />
-        <Rows left={14} slide={way.map(more)}>{way.map(x => <Way key={idOf(x)} x={x} open={act.open} />)}</Rows>
+      {rest.length ? <VStack key="rest" spacing={GAP}>
+        <Title text="在路上" more={`${rest.length} 件`} />
+        {star ? <Star key={`star-${idOf(star)}`} x={star} act={act} /> : null}
+        {way.length ? <Rows left={14} slide={way.map(more)}>{way.map(x => <Way key={idOf(x)} x={x} open={act.open} />)}</Rows> : null}
+      </VStack> : null}
+      {unsent.length ? <VStack key="unsent" spacing={GAP}>
+        <Title text="待发货" more={`${unsent.length} 件`} />
+        <Rows left={74} slide={unsent.map(more)}>{unsent.map(x => <Line key={idOf(x)} x={x} open={act.open} />)}</Rows>
       </VStack> : null}
       {done.length ? <VStack key="done"><Done items={done} act={act} /></VStack> : null}
     </VStack>

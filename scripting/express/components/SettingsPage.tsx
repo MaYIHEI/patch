@@ -11,7 +11,7 @@ import { sfReport } from '../sf'
 import { shopReport } from '../shops'
 import { loginState, report } from '../taobao'
 import type { Config } from '../types'
-import { CLEANUP_DAY_OPTIONS, loadConfig, resetConfig, saveConfig } from '../utils'
+import { CLEANUP_DAY_OPTIONS, everyText, loadConfig, resetConfig, saveConfig } from '../utils'
 
 export function useConfig() {
   const [cfg, setCfg] = useState(loadConfig)
@@ -58,7 +58,7 @@ export function MorePage() {
   }
   const all = () => [
     `快递取件 ${Script.metadata.version}\n${new Date().toLocaleString()}\n${Device.systemName} ${Device.systemVersion}, ${Device.hardwareModel}, Scripting ${Device.appVersion} (${Device.appBuildNumber})`,
-    `真实地图 ${cfg.realMap ? '开' : '关'}, 小组件 ${cfg.every} 小时更新一次`,
+    `真实地图 ${cfg.realMap ? '开' : '关'}, 小组件 ${everyText(cfg.every)}更新一次, 打开脚本${cfg.openLook ? '就更新' : '不更新'}`,
     SOURCES.map(id => [id, stateOf(id), timeOf(id)] as const).filter(x => x[1] !== 'none').map(([id, state, t]) => `${id} ${state === 'ok' ? '已登录' : '要重新登录'}, 上次查到 ${t ? new Date(t).toLocaleString() : '没有'}`).join('\n') || '还没登录任何平台',
     loginState() === 'none' ? '' : report(), shopReport(), orderReport(), dyReport(), sfReport(), fcReport(), `【经过】\n${logText()}`,
   ].filter(Boolean).join('\n\n')

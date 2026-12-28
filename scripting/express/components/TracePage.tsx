@@ -22,8 +22,8 @@ import { OrderPage } from './OrderPage'
 import { dayOf, guessOf, momentOf, openNow, plain } from '../words'
 import { whereOf } from '../tiles'
 import { Picture, Progress, copy, putBack, showCodes, take, writeNote } from './Looks'
-import { openDyInPage } from './DouyinLogin'
-import { openInPage, openSfInPage } from './Official'
+import { openInPage } from './Official'
+import { openSignIn } from './SiteLogin'
 import { Trouble } from './Trouble'
 import { unlock } from './Unlock'
 import { callUp, goTo } from './go'
@@ -283,7 +283,7 @@ export function TracePage(props: { id: string; item?: Item }) {
         x.sms ? <Fact key="sms" name="短信" text={x.sms} /> : null,
       ]} /> : null}
       {error ? <Trouble name={fromDy ? '抖音' : shop || x?.shop === 'sf' ? x!.company : undefined} error={error} retry={() => again()}
-        onLogin={shop ? back(() => openInPage(shop, '看到订单后点右上角')) : fromDy ? back(openDyInPage) : x?.shop === 'sf' ? back(openSfInPage) : undefined} onVerify={shop && x ? () => openInPage(shop, '好了点右上角', orderPage(x)) : undefined} /> : null}
+        onLogin={shop ? back(() => openSignIn(shop)) : fromDy ? back(() => openSignIn('dy')) : x?.shop === 'sf' ? back(() => openSignIn('sf')) : undefined} onVerify={shop && x ? () => openInPage(shop, '好了点右上角', orderPage(x)) : undefined} /> : null}
       {packs ? <Title text={`分成 ${packs.length} 个包裹`} /> : null}
       {packs ? <Stack all={packs.map((p, i) => { const row = <Piece key={String(i)} name={p.name || `包裹 ${i + 1}`} sub={[p.status, p.text, (p.steps || p.no) && (pack === i ? '下面是这个包裹的物流' : '点一下看它的物流')].filter(Boolean).join('\n')} pic={p.pic} />; return p.steps || p.no ? <Button key={String(i)} buttonStyle="plain" action={() => { openPack(i, p) }}>{row}</Button> : row })} /> : null}
       <HStack padding={{ horizontal: 4, top: 10 }} spacing={8}><Text font={FONT.big} fontWeight="bold" lineLimit={1}>{pack !== null && packs?.[pack]?.steps ? `${packs[pack].name || `包裹 ${pack + 1}`}的物流` : '物流动态'}</Text>{busy && data?.steps.length ? <ProgressView controlSize="mini" /> : null}<Spacer /><Text font={FONT.label} foregroundStyle="secondaryLabel" lineLimit={1}>{no ? data?.company ?? x?.company ?? '' : ''}</Text></HStack>

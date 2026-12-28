@@ -5,6 +5,7 @@ import { changed, loadOne } from '../feed'
 import { PDD_PHONES, PddPhones } from '../pddphone'
 import type { PddPhone } from '../pddphone'
 import { openInPage } from './Official'
+import { openSignIn } from './SiteLogin'
 import { retryCode } from '../identity'
 import { ask, askPhone, useList } from './FamilyPage'
 
@@ -13,7 +14,7 @@ const TERMS = 'https://mstatic.pinduoduo.com/kael-protocol/67f51725-08e3-48d9-a3
 
 export function PddPhonesPage() {
   const site = useRef<PddPhones | null>(null), pdd = () => site.current ??= new PddPhones()
-  const { list, load, act, busy, top } = useList<PddPhone>(() => pdd().list(), { name: '拼多多', login: () => openInPage('pdd', '看到订单后点右上角'), verify: () => openInPage('pdd', '好了点右上角', PDD_PHONES) })
+  const { list, load, act, busy, top } = useList<PddPhone>(() => pdd().list(), { name: '拼多多', login: () => openSignIn('pdd'), verify: () => openInPage('pdd', '好了点右上角', PDD_PHONES) })
   useEffect(() => () => { site.current?.close() }, [])
 
   const add = act(async () => {

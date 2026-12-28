@@ -1,4 +1,4 @@
-// 账号: 每家一行, 登录、更新和退出都在这里. 手机号、密码、验证码都由用户自己填
+// 账号: 每家一行, 登录、更新和退出都在这里. 手机号、密码、验证码都由用户自己填. 只有华为的密码会存下来, 过期时替用户填
 import { Button, Circle, HStack, Image, Menu, NavigationLink, ProgressView, Rectangle, Spacer, Text, TextField, VStack, useState } from 'scripting'
 import { BRANDS, SOON, accounts } from '../accounts'
 import type { Account } from '../accounts'
@@ -9,16 +9,16 @@ import { fcLogout, sendCode } from '../fengchao'
 import type { FcCode } from '../fengchao'
 import { left, load, loadOne, useFeed } from '../feed'
 import type { Source } from '../feed'
-import { ACCENT, ActionRow, Card, Group, Note, Page, Rows, Tag, Title, Wide } from '../kit'
+import { ACCENT, Card, Note, Page, Rows, Tag, Title, Wide } from '../kit'
 import { sfLogout } from '../sf'
-import { importPdd, shopLogout } from '../shops'
+import { shopLogout } from '../shops'
 import type { ShopId } from '../shops'
 import { logout } from '../taobao'
 import { AvatarPage } from './AvatarPage'
-import { DouyinPage } from './DouyinLogin'
-import { LoginPage } from './LoginPage'
+import { HuaweiPage } from './HuaweiLogin'
 import { Face, Head, Logo } from './Logo'
-import { openInPage, openSfInPage, verifyOf } from './Official'
+import { verifyOf } from './Official'
+import { SiteLoginPage } from './SiteLogin'
 
 const leaveOf = (id: Source) => id === 'taobao' ? logout() : id === 'dy' ? dyLogout() : id === 'sf' ? sfLogout() : id === 'fc' ? fcLogout() : shopLogout(id)
 
@@ -48,22 +48,6 @@ function FengchaoPage(props: { onDone: () => void }) {
   )
 }
 
-function PddPage(props: { onDone: () => void }) {
-  const [note, setNote] = useState('')
-  const run = (work: () => Promise<void>) => async () => { setNote(''); try { await work(); props.onDone() } catch (e) { setNote((e as Error).message) } }
-  return (
-    <Page title="登录拼多多">
-      <Head a={BRANDS.pdd} />
-      <Wide text="用官方网页登录" act={run(() => openInPage('pdd', '看到订单后点右上角'))} />
-      <Note text="页面里点「手机登录」，填手机号和验证码，看到订单后点右上角「完成」。「打开拼多多APP」只会跳过去，登录不了这里。手机上的拼多多 App 可能会被退出登录，重新登录就好。" />
-      <Group note="会抓包的人用，不会把 App 顶下线。代理软件里装好 BoxJS 和 paperclip 的拼多多签到脚本，打开一次拼多多 App，再点这里。脚本每天自动续期，换了新的登录这里会跟着换；过期了就打开一次 App。登录信息只存在这台设备的钥匙串里。">
-        <ActionRow icon="square.and.arrow.down" title="从 BoxJS 导入" action={run(importPdd)} />
-      </Group>
-      {note ? <Note text={note} color={ink(STATE.warn)} /> : null}
-    </Page>
-  )
-}
-
 function One(props: { a: Account; busy: boolean; enter: () => void; leave: () => void; again: () => void }) {
   const { a } = props, tag = <Tag text={a.verify ? '去验证' : a.state === 'bad' ? '重新登录' : '登录'} main={a.state === 'bad'} />
   return (
@@ -84,7 +68,7 @@ function One(props: { a: Account; busy: boolean; enter: () => void; leave: () =>
 
 export function AccountsPage() {
   const { errors, loading, asking } = useFeed(), [note, setNote] = useState(''), [avatar, setOwn] = useState(getAvatar)
-  // 有自己登录页的几家. 登录好了自动退回这一页
+  // 登录好了自动退回这一页
   const [to, setTo] = useState<Source | null>(null), [open, setOpen] = useState(false)
   const order = { bad: 0, ok: 1, off: 2 }, all = accounts(errors).sort((a, b) => order[a.state] - order[b.state])
   const done = (id: Source) => { HapticFeedback.notificationSuccess(); loadOne(id) }
@@ -92,8 +76,8 @@ export function AccountsPage() {
     setNote('')
     // 要验证时重新登录没有用
     if (a.verify) { try { await verifyOf(a.id as ShopId | 'taobao', errors[a.id]?.url); return done(a.id) } catch (e) { return setNote(`${a.name}：${(e as Error).message}`) } }
-    if (a.id === 'taobao' || a.id === 'pdd' || a.id === 'dy' || a.id === 'fc') { setTo(a.id); return setOpen(true) }
-    try { await (a.id === 'sf' ? openSfInPage() : openInPage(a.id, '看到订单后点右上角')); done(a.id) } catch (e) { setNote(`${a.name}：${(e as Error).message}`) }
+    setTo(a.id)
+    setOpen(true)
   }
   async function leave(a: Account) {
     if (!await Dialog.confirm({ title: `退出${a.name}？`, message: `会清掉这台设备上的${a.name}登录信息和包裹，不影响别的。`, confirmLabel: '退出', cancelLabel: '取消' })) return
@@ -101,7 +85,7 @@ export function AccountsPage() {
     left()
   }
   const within = () => { setOpen(false); done(to!) }
-  const inside = <Rectangle fill="rgba(0,0,0,0)" frame={{ width: 0, height: 0 }} navigationDestination={{ isPresented: open, onChanged: (v: boolean) => setOpen(v), content: to === 'pdd' ? <PddPage onDone={within} /> : to === 'dy' ? <DouyinPage onDone={within} /> : to === 'fc' ? <FengchaoPage onDone={within} /> : to ? <LoginPage onDone={within} /> : <Text>{''}</Text> }} />
+  const inside = <Rectangle fill="rgba(0,0,0,0)" frame={{ width: 0, height: 0 }} navigationDestination={{ isPresented: open, onChanged: (v: boolean) => setOpen(v), content: to === 'fc' ? <FengchaoPage onDone={within} /> : to === 'hw' ? <HuaweiPage onDone={within} /> : to ? <SiteLoginPage key={to} id={to} onDone={within} /> : <Text>{''}</Text> }} />
   return (
     <Page title="账号" behind={inside} bar={{ topBarTrailing: <Button title="全部更新" systemImage="arrow.clockwise" disabled={loading} action={() => { load(true) }} /> }}>
       <NavigationLink destination={<AvatarPage onChanged={setOwn} />} buttonStyle="plain">

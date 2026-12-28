@@ -1,12 +1,13 @@
 // 取件提醒: 每天固定时间、放太久、到驿站附近. 每次更新包裹时全部重排, 到点时不联网
 import { Notification } from 'scripting'
 import type { Config, PickupInfo } from './types'
+import { Shared } from './shared'
 import { placeOf } from './stations'
 
 export const HOUR_OPTIONS = [8, 10, 12, 14, 16, 17, 18, 19, 20, 21]
 const NEAR = 200                                  // 离驿站多少米提醒
-const DEFAULTS = { remindHour: 18, overdueDays: 3, overdueTimes: 1, remindHour2: 0, autoLock: true, nearby: false, realMap: false, every: 2 }
-export const settings = () => ({ ...DEFAULTS, ...(Storage.get('smsPickup_widget_config_v2') as Partial<Config> | null) })
+const DEFAULTS = { remindHour: 18, overdueDays: 3, overdueTimes: 1, remindHour2: 0, autoLock: true, nearby: false, realMap: false, openLook: true, every: 2 }
+export const settings = () => ({ ...DEFAULTS, ...Shared.get<Partial<Config>>('smsPickup_widget_config_v2') })
 let line: Promise<void> = Promise.resolve()       // 一个接一个, 否则同时来两次会排出两条
 
 let blocked = false
@@ -68,8 +69,8 @@ async function plan(items: PickupInfo[], cfg: ReturnType<typeof settings>) {
 const SEEN_KEY = 'express.seen'
 /** 比上次多出来的待取件. 后台查到新的才通知; 在 App 里看到的只记下 */
 export async function announce(items: { key: string; no: string; info: PickupInfo }[], notify: boolean) {
-  const seen = Storage.get(SEEN_KEY) as string[] | null, ids = (x: { key: string; no: string; info: PickupInfo }) => [x.key, x.no, x.info.code].filter(Boolean)
-  Storage.set(SEEN_KEY, items.flatMap(ids))
+  const seen = Shared.get<string[]>(SEEN_KEY), ids = (x: { key: string; no: string; info: PickupInfo }) => [x.key, x.no, x.info.code].filter(Boolean)
+  Shared.set(SEEN_KEY, items.flatMap(ids))
   const fresh = items.filter(x => ids(x).length && !ids(x).some(id => seen?.includes(id))).map(x => x.info)
   if (!notify || !seen || !fresh.length) return
   try { await Notification.schedule({ title: `${fresh.length} 件快递到了`, body: [placesText(fresh), codesText(fresh) && `取件码 ${codesText(fresh)}`].filter(Boolean).join('，') }) } catch (e) { console.error(e) }

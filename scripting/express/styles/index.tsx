@@ -1,5 +1,5 @@
 // 样式目录: 名字、说明、支持的尺寸. 桌面和 App 里的预览都从这里画
-import { Image, Rectangle, RoundedRectangle, VStack, ZStack } from "scripting"
+import { Image, Rectangle, RoundedRectangle, ZStack } from "scripting"
 import { getDefaults } from "../look"
 import type { Family, Paint } from "../look"
 import { Large, Medium, Small } from "./board"

@@ -1,6 +1,8 @@
 // 各页共用的样子: 商品图、进度条、大字取件码, 和一件能做的事 (左滑、长按)
+import { iconOf } from '../accounts'
+import { signOf } from '../brand'
 import { Button, Group, HStack, Image, Navigation, RoundedRectangle, ScrollView, Spacer, Text, VStack, ZStack } from 'scripting'
-import { markPickedInStore, refreshWidgetDataCacheFromStore, unmarkPickedInStore } from '../dataStore'
+import { deleteHomePickupInStore, markPickedInStore, refreshWidgetDataCacheFromStore, unmarkPickedInStore } from '../dataStore'
 import { FONT, MOTION } from '../design'
 import { changed, reread } from '../feed'
 import { ACCENT, Backdrop, Wide } from '../kit'
@@ -18,7 +20,9 @@ export const nameOf = (x: Item) => [personOf(x.to), x.note || plain(x.title)].fi
 /** 有商品图用商品图, 没有就用快递公司图标. 图标是透明底的, 垫一块白底, 深色模式也看得清 */
 export function Picture(props: { item?: Item; size: number }) {
   const { item: x, size } = props, r = size * 0.26, box = { width: size, height: size }
-  const symbol = <Image systemName={x?.from === 'sms' ? 'message.fill' : 'shippingbox.fill'} font={size * 0.36} foregroundStyle="tertiaryLabel" />
+  const sign = signOf(x) ?? ''
+  if (sign.startsWith('icon:')) return <Image filePath={iconOf(sign.slice(5))} resizable scaleToFill frame={box} clipShape={{ type: 'rect', cornerRadius: r, style: 'continuous' }} overlay={<RoundedRectangle cornerRadius={r} style="continuous" stroke={{ shapeStyle: 'separator', strokeStyle: { lineWidth: 0.5 } }} />} />
+  const symbol = <Image systemName={sign ? sign.slice(3) : 'shippingbox.fill'} font={size * 0.36} foregroundStyle={sign ? ACCENT : 'tertiaryLabel'} />
   const tile = (inside: any) => (
     <ZStack frame={box}>
       <RoundedRectangle cornerRadius={r} style="continuous" fill="tertiarySystemFill" />
@@ -67,7 +71,7 @@ export async function take(items: Item[]) {
 /** 自己标的已取放回待取 */
 export async function putBack(x: Item) {
   HapticFeedback.selection()
-  setMark(keyOf(x), { picked: undefined })
+  if (keyOf(x)) setMark(keyOf(x), { picked: undefined })
   const rest = x.code ? unmarkPickedInStore(x.code) : refreshWidgetDataCacheFromStore()
   await reread(move)
   await rest
@@ -89,6 +93,7 @@ const cans = (x: Item): Do[] => {
   else all.push({ name: x.group === 'pickup' ? '已取走' : '已收到', icon: 'checkmark', tint: 'systemGreen', go: () => { take([x]) }, leave: true })
   if (x.group === 'pickup' && x.code) all.push({ name: '复制码', icon: 'doc.on.doc', tint: 'systemBlue', go: () => copy(x.code!) })
   else if (x.no) all.push({ name: '复制单号', icon: 'doc.on.doc', tint: 'systemBlue', go: () => copy(x.no) })
+  if (x.from === 'sms' && x.group === 'done') all.push({ name: '删除', icon: 'trash', tint: 'systemRed', go: () => { deleteHomePickupInStore(x.code!).then(changed) }, leave: true })
   if (keyOf(x)) all.push({ name: '备注', icon: 'square.and.pencil', tint: 'systemGray', go: () => { writeNote(keyOf(x), x.note) } })
   return all
 }
@@ -100,7 +105,7 @@ export const more = (x: Item): Also => ({
 
 /** 整屏大字, 给店员看. 一个驿站有几件就一起列出来 */
 function CodePage(props: { station: string; items: Item[]; onTaken: () => void }) {
-  const dismiss = Navigation.useDismiss(), one = props.items.length === 1
+  const dismiss = Navigation.useDismiss(), one = props.items.length === 1, taken = props.items.every(x => x.picked)
   return (
     <ZStack>
       <Backdrop />
@@ -120,12 +125,12 @@ function CodePage(props: { station: string; items: Item[]; onTaken: () => void }
             ))}
           </VStack>
         </ScrollView>
-        <Wide text={one ? '取到了' : `${props.items.length} 件都取到了`} act={() => { dismiss(); props.onTaken() }} />
+        <Wide text={taken ? '还没取，放回去' : one ? '取到了' : `${props.items.length} 件都取到了`} act={() => { dismiss(); props.onTaken() }} />
       </VStack>
     </ZStack>
   )
 }
 /** 等整屏收起来再收走那几件, 看得见它们离开 */
-export const showCodes = (station: string, items: Item[], onTaken: () => void = () => { take(items) }) => Navigation.present({
+export const showCodes = (station: string, items: Item[], onTaken: () => void = () => { if (items.every(x => x.picked)) items.forEach(putBack); else take(items) }) => Navigation.present({
   element: <CodePage station={station} items={items} onTaken={() => { setTimeout(onTaken, 380) }} />, modalPresentationStyle: 'fullScreen',
 })

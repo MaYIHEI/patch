@@ -7,8 +7,8 @@ import type { Detail, Goods, OrderInfo, Person } from '../order'
 import { SHOPS, orderPage } from '../shops'
 import type { ShopId } from '../shops'
 import type { ParcelError } from '../taobao'
-import { openInPage, openSfInPage } from './Official'
-import { openDyInPage } from './DouyinLogin'
+import { openInPage } from './Official'
+import { openSignIn } from './SiteLogin'
 import { copy } from './Looks'
 import { Trouble } from './Trouble'
 
@@ -77,7 +77,7 @@ export function OrderPage(props: { detail: Detail }) {
       {data?.note ? <Card inner={18}><Text font={14} foregroundStyle="secondaryLabel" fixedSize={{ horizontal: false, vertical: true }}>{data.note}</Text></Card> : null}
       {data?.failed && data.failed.kind !== 'net' ? <Trouble error={data.failed} retry={() => { load(true) }} /> : data?.part ? <Card inner={18}><HStack><Text font={14} foregroundStyle="secondaryLabel">{`淘宝订单这次没读到，先看运单的。${data.part}`}</Text><Spacer /><Button title="再试一次" action={() => { load(true) }} /></HStack></Card> : null}
       {error?.kind === 'net' && info ? <Card inner={18}><HStack><Text font={14} foregroundStyle="secondaryLabel">价格明细这次没读到</Text><Spacer /><Button title="再试一次" action={() => { load() }} /></HStack></Card>
-        : error ? <Trouble name={name} error={error} onLogin={x.shop && !trade ? () => { (x.shop === 'sf' ? openSfInPage() : x.shop === 'dy' ? openDyInPage() : openInPage(x.shop as ShopId, '看到订单后点右上角')).then(() => load(), e => setError(toError(e))) } : undefined} onVerify={shop ? () => openInPage(shop, '好了点右上角', orderPage(x)) : undefined} retry={() => load()} /> : data ? null : <Card inner={18}><HStack spacing={10}><ProgressView /><Text font={14} foregroundStyle="secondaryLabel">{info ? '正在读价格明细…' : `正在问${name}…`}</Text></HStack></Card>}
+        : error ? <Trouble name={name} error={error} onLogin={x.shop && !trade ? () => { openSignIn(x.shop as ShopId | 'sf' | 'dy').then(() => load(), e => setError(toError(e))) } : undefined} onVerify={shop ? () => openInPage(shop, '好了点右上角', orderPage(x)) : undefined} retry={() => load()} /> : data ? null : <Card inner={18}><HStack spacing={10}><ProgressView /><Text font={14} foregroundStyle="secondaryLabel">{info ? '正在读价格明细…' : `正在问${name}…`}</Text></HStack></Card>}
       {info?.prices.length ? <Group title="价格" inset={14}>{info.prices.map(([k, v], i) => <KV key={String(i)} k={k} v={v} />)}</Group> : null}
       {info?.from ? <Who heading="寄件人" p={info.from} /> : null}
       {info?.to || (data && canAskTo(props.detail, data)) ? <Who heading={bill ? '收件人' : '收货信息'} note="只在这里显示，不保存。" p={info?.to} ask={ask} /> : null}

@@ -1,6 +1,7 @@
 // 桌面小组件的外观和各尺寸默认样式. 所有小组件共用
 import type { Color } from 'scripting'
 import { ink } from './design'
+import { Shared } from './shared'
 
 export type Family = 'systemSmall' | 'systemMedium' | 'systemLarge' | 'accessoryCircular' | 'accessoryRectangular' | 'accessoryInline'
 export type Look = {
@@ -14,10 +15,10 @@ export const LOOK_KEY = 'express.look', DEFAULTS_KEY = 'express.styles', PHOTO_K
 export const PLAIN: Look = { mode: 'plain', back: 'color', color: '#141A2E', blur: 6, dim: 0.35, text: 'auto', ownText: '#FFFFFF', accent: '#0A84FF' }
 export const BACKS: Color[] = ['#141A2E', '#0B1F3A', '#1D3B2A', '#3A1E2E', '#F2F2F7', '#FFF4E0', '#E8F0FE', '#FDE7EF']
 export const ACCENTS: Color[] = ['#0A84FF', '#30D158', '#FF9F0A', '#BF5AF2', '#FF375F', '#64D2FF']
-export const getLook = (): Look => ({ ...PLAIN, ...(Storage.get(LOOK_KEY) as Partial<Look> | null) })
-export const setLook = (l: Look) => Storage.set(LOOK_KEY, l)
-export const getDefaults = () => (Storage.get(DEFAULTS_KEY) ?? {}) as Partial<Record<Family, string>>
-export const setDefault = (f: Family, id: string) => Storage.set(DEFAULTS_KEY, { ...getDefaults(), [f]: id })
+export const getLook = (): Look => ({ ...PLAIN, ...(Shared.get(LOOK_KEY) as Partial<Look> | null) })
+export const setLook = (l: Look) => Shared.set(LOOK_KEY, l)
+export const getDefaults = () => (Shared.get(DEFAULTS_KEY) ?? {}) as Partial<Record<Family, string>>
+export const setDefault = (f: Family, id: string) => Shared.set(DEFAULTS_KEY, { ...getDefaults(), [f]: id })
 
 /** 小组件里一张图的像素总数有上限, 有的手机只有 71 万, 超了整个小组件都画不出来. */
 export const fitPic = (img: UIImage, k = 1) => {

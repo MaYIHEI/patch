@@ -51,14 +51,14 @@ function Row(props: RowProps) {
 export function SmsPage() {
   const { items: feed } = useFeed(), [items, setItems] = useState<PickupInfo[]>([])
   useEffect(() => { getHomePickupsFromStore().then(setItems) }, [feed])
-  const act = (job: () => Promise<unknown>) => async () => { await job(); changed() }, pending = items.filter(x => !x.picked), picked = items.filter(x => x.picked)
+  const act = (job: () => Promise<unknown>) => async () => { await job(); changed() }, pending = items.filter(x => !x.picked), picked = items.filter(x => x.picked && !(x.pickedAt && Date.now() - x.pickedAt > 3600_000))
   const propsOf = (x: PickupInfo): RowProps => ({ item: x, toggle: act(() => (HapticFeedback.notificationSuccess(), x.picked ? unmarkPickedInStore : markPickedInStore)(x.code)), remove: act(() => deleteHomePickupInStore(x.code)) })
   const rows = (list: PickupInfo[]) => list.map(x => <Row key={x.code} {...propsOf(x)} />), slides = (list: PickupInfo[]) => list.map(x => slideOf(propsOf(x)))
   return (
     <Page title="取件短信" bar={{ topBarTrailing: <Menu title="添加" systemImage="plus">{ADDERS.map(([title, icon, run]) => <Button key={title} title={title} systemImage={icon} action={() => { run() }} />)}</Menu> }}>
       {pending.length ? <Group title="待取" more={`${pending.length} 件`} inset={14} slide={slides(pending)}>{rows(pending)}</Group> : null}
-      {picked.length ? <Group title="刚取走" inset={14} slide={slides(picked)} note="一小时后不再显示。">{[...rows(picked), <ActionRow key="clear" icon="trash" title="现在就清掉" action={act(clearPickedInStore)} />]}</Group> : null}
-      {items.length ? null : <Empty icon="message" title="没有短信取件码" text="按下面设好以后，收到取件短信会自动进来，不用打开这里。" />}
+      {picked.length ? <Group title="刚取走" inset={14} slide={slides(picked)} note="一小时后从这里收走，在「已签收」里还能找到，也能放回来。点「现在就清掉」的不会留在「已签收」。">{[...rows(picked), <ActionRow key="clear" icon="trash" title="现在就清掉" action={act(clearPickedInStore)} />]}</Group> : null}
+      {pending.length || picked.length ? null : <Empty icon="message" title="没有短信取件码" text="按下面设好以后，收到取件短信会自动进来，不用打开这里。" />}
       <Title text="自动导入" />
       <Card inner={18}><VStack alignment="leading" spacing={14}>{STEPS.map((s, i) => (
         <HStack key={String(i)} spacing={12} alignment="top"><Text font={FONT.title} fontWeight="bold" fontDesign="rounded" foregroundStyle={ACCENT} frame={{ width: 18 }}>{String(i + 1)}</Text><Text font={FONT.text} fixedSize={{ horizontal: false, vertical: true }}>{s}</Text></HStack>

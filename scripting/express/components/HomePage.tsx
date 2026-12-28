@@ -1,10 +1,10 @@
 // 包裹页: 问候、结论、四个数, 下面是看板
 import { AppEvents, Button, HStack, Image, NavigationStack, ProgressView, RoundedRectangle, ScrollView, ScrollViewReader, Script, Spacer, Text, VStack, ZStack, useEffect, useRef, useState } from 'scripting'
 import { BRANDS } from '../accounts'
-import { refreshWidgetDataCacheFromStore } from '../dataStore'
 import { FONT, GAP, MOTION } from '../design'
-import { askedAt, follow, SOURCES, load, reread, stateOf, useFeed } from '../feed'
+import { askedAt, autoLoad, follow, handOver, SOURCES, load, reread, resume, stateOf, useFeed } from '../feed'
 import type { Source } from '../feed'
+import { log } from '../log'
 import { ACCENT, Backdrop, Card, Empty, Fit, SIDE, Wide } from '../kit'
 import { readAt, stay } from '../parcels'
 import { shut } from '../swipe'
@@ -25,7 +25,7 @@ const First = (props: { login: () => void; add: () => void }) => (
   <Card inner={22}>
     <VStack alignment="leading" spacing={16}>
       <Image systemName="shippingbox.fill" font={48} foregroundStyle={ACCENT} />
-      <VStack alignment="leading" spacing={4}><Text font={24} fontWeight="bold">先连上一个购物账号</Text><Text font={FONT.text} foregroundStyle="secondaryLabel" fixedSize={{ horizontal: false, vertical: true }}>在官方页面登录，包裹、取件码和物流就会自己出现。登录只存在这台设备里。</Text></VStack>
+      <VStack alignment="leading" spacing={4}><Text font={24} fontWeight="bold">先连上一个购物账号</Text><Text font={FONT.text} foregroundStyle="secondaryLabel" fixedSize={{ horizontal: false, vertical: true }}>登录以后，包裹、取件码和物流就会自己出现。登录只存在这台设备里。</Text></VStack>
       {(['taobao', 'jd', 'pdd', 'sf'] as Source[]).map(id => <Button key={id} buttonStyle="plain" action={props.login}><HStack spacing={12} contentShape="rect"><Logo a={BRANDS[id]} size={38} /><VStack alignment="leading" spacing={1}><Text font={FONT.title} fontWeight="semibold">{BRANDS[id].name}</Text><Text font={FONT.note} foregroundStyle="secondaryLabel">{BRANDS[id].has}</Text></VStack><Spacer /><Text font={FONT.text} fontWeight="semibold" foregroundStyle={ACCENT}>登录</Text></HStack></Button>)}
       <Wide text="只查一个单号" act={props.add} />
     </VStack>
@@ -47,23 +47,30 @@ export function HomePage(props: { onClose?: () => void; first?: string; home?: {
   const [hold] = useState(newHold)
   const [act] = useState<Act>(() => ({ open: opener(hold), all: () => hold.go('all'), station: id => hold.go({ station: id }) }))
   const top = useRef<(() => void) | null>(null)
-  useEffect(() => { reread(); if (!props.home) load() }, [])
+  useEffect(() => { reread(); if (!props.home) autoLoad() }, [])
+  // 有人切后台再回来, 页面的深浅会变. 记下是谁先变的
+  useEffect(() => {
+    let shade = Device.colorScheme
+    const at = (p: string) => { if (p !== 'inactive') log(`外观: ${p}, 系统 ${Device.colorScheme}, 页面 ${shade}`) }, turn = (c: 'light' | 'dark') => { log(`外观: 页面 ${shade} → ${c}, 系统 ${Device.colorScheme}`); shade = c }
+    AppEvents.scenePhase.addListener(at)
+    AppEvents.colorScheme.addListener(turn)
+    return () => { AppEvents.scenePhase.removeListener(at); AppEvents.colorScheme.removeListener(turn) }
+  }, [])
   // 首页一直开着, 切回来和重新打开 App 时再看一次. 五分钟内查过的只重读存着的, 没查成时也不会一直敲
   useEffect(() => {
     if (!props.home) {
-      // 回到前台时, 小组件上点过「取到了」的跟着变
-      const back = (p: string) => { if (p === 'active') refreshWidgetDataCacheFromStore().then(() => reread()) }
+      const back = (p: string) => { if (p === 'active') resume(); else if (p === 'background') handOver() }
       AppEvents.scenePhase.addListener(back)
       return () => { AppEvents.scenePhase.removeListener(back) }
     }
     let soon = 0, eye = 0
     const look = (wait = 0) => {
-      refreshWidgetDataCacheFromStore().then(() => reread())
+      resume()
       clearTimeout(soon)
-      soon = setTimeout(() => { if (Math.abs(Date.now() - askedAt()) > 5 * 60_000) load() }, wait)
+      soon = setTimeout(() => { if (Math.abs(Date.now() - askedAt()) > 5 * 60_000) autoLoad() }, wait)
     }
     // 从小组件点进来时另开一个脚本, 等它先查, 不查两遍. 在那边标了已取, 这边跟着变
-    const phase = (p: string) => { if (p === 'active') look(1500) }, watch = () => { clearInterval(eye); eye = setInterval(follow, 2000) }
+    const phase = (p: string) => { if (p === 'active') look(1500); else if (p === 'background') handOver() }, watch = () => { clearInterval(eye); eye = setInterval(follow, 2000) }
     look()
     watch()
     AppEvents.scenePhase.addListener(phase)
@@ -71,10 +78,10 @@ export function HomePage(props: { onClose?: () => void; first?: string; home?: {
     return () => { clearTimeout(soon); clearInterval(eye); AppEvents.scenePhase.removeListener(phase); off() }
   }, [])
   useEffect(() => { const x = ready && items.find(y => idOf(y) === props.first); if (x) act.open(x) }, [ready])
-  const { wait, move, now } = sortOut(items), late = Math.max(0, ...wait.map(x => stay(x)?.days ?? 0)), none = SOURCES.every(id => stateOf(id) === 'none'), fresh = !items.length && loading && !none, at = readAt()
+  const { wait, move, now, unsent } = sortOut(items), late = Math.max(0, ...wait.map(x => stay(x)?.days ?? 0)), none = SOURCES.every(id => stateOf(id) === 'none'), fresh = !items.length && loading && !none, at = readAt()
   const h = new Date().getHours(), hello = h < 5 || h >= 18 ? '晚上好' : h < 11 ? '早上好' : h < 14 ? '中午好' : '下午好'
-  const head = fresh || !ready ? '正在读取包裹' : !items.length ? '还没有包裹' : wait.length ? `${wait.length} 件在等你取` : now.length ? `${now.length} 件正在派送` : move.length ? `${move.length} 件在路上` : '没有要取的快递'
-  const sub = fresh || !ready ? '第一次要多等几秒' : !items.length ? none ? '登录后就能看到' : '登录的账号下没有包裹' : late > 1 ? `最早的放了 ${late} 天，顺路带回来吧` : wait.length && now.length ? `还有 ${now.length} 件正在派送` : wait.length && move.length ? `${move.length} 件还在路上` : move.length ? '到站了会告诉你' : '可以歇会儿了'
+  const head = fresh || !ready ? '正在读取包裹' : !items.length ? '还没有包裹' : wait.length ? `${wait.length} 件在等你取` : now.length ? `${now.length} 件正在派送` : move.length ? `${move.length} 件在路上` : unsent.length ? `${unsent.length} 件等商家发货` : '没有要取的快递'
+  const sub = fresh || !ready ? '第一次要多等几秒' : !items.length ? none ? '登录后就能看到' : '登录的账号下没有包裹' : late > 1 ? `最早的放了 ${late} 天，顺路带回来吧` : wait.length && now.length ? `还有 ${now.length} 件正在派送` : wait.length && move.length ? `${move.length} 件还在路上` : (wait.length || move.length) && unsent.length ? `还有 ${unsent.length} 件等发货` : move.length ? '到站了会告诉你' : unsent.length ? '发货后会挪到在路上' : '可以歇会儿了'
   return (
     <NavigationStack>
       <ZStack navigationTitle="包裹" navigationBarTitleDisplayMode="inline" toolbar={{
@@ -91,8 +98,8 @@ export function HomePage(props: { onClose?: () => void; first?: string; home?: {
               <Text font={FONT.text} foregroundStyle="secondaryLabel">{sub}</Text>
             </VStack>
             <Troubles key="trouble" onLogin={() => hold.go('accounts')} />
-            {wait.length + move.length > 1 ? <Counts items={items} go={id => withAnimation(MOTION.move(), () => reader.scrollTo(id, 'top'))} /> : null}
-            {fresh ? <Waiting key="waiting" /> : !ready ? null : !items.length ? none ? <First key="first" login={() => hold.go('accounts')} add={() => hold.go('add')} /> : <Empty key="empty" icon="shippingbox" title="还没有包裹" text="下单后会自己出现，下拉可以再查一次。" /> : !wait.length && !move.length ? <Calm key="calm" /> : null}
+            {wait.length + move.length && wait.length + move.length + unsent.length > 1 ? <Counts items={items} go={id => withAnimation(MOTION.move(), () => reader.scrollTo(id, 'top'))} /> : null}
+            {fresh ? <Waiting key="waiting" /> : !ready ? null : !items.length ? none ? <First key="first" login={() => hold.go('accounts')} add={() => hold.go('add')} /> : <Empty key="empty" icon="shippingbox" title="还没有包裹" text="下单后会自己出现，下拉可以再查一次。" /> : !wait.length && !move.length && !unsent.length ? <Calm key="calm" /> : null}
             {items.length ? <Board items={items} act={act} /> : null}
             {none && items.length ? <Wide text="登录账号，看我的包裹" act={() => hold.go('accounts')} /> : null}
             <HStack spacing={6} frame={{ maxWidth: 'infinity' }} padding={{ top: 8 }}>

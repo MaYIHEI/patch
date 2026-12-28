@@ -1,6 +1,7 @@
 // 各种样式共用的零件. 颜色从 C 里取, 每次画之前由 setPaint 换成当前外观的
-import { Button, Capsule, Circle, HStack, Image, Link, Rectangle, RoundedRectangle, Script, Spacer, Text, VStack, Widget, ZStack } from "scripting"
+import { Button, Capsule, Circle, HStack, Image, Link, Rectangle, RoundedRectangle, Script, Spacer, Text, Toggle, VStack, Widget, ZStack } from "scripting"
 import type { Color } from "scripting"
+import { iconOf } from "../accounts"
 import { LookIntent, TogglePickedIntent, ViewIntent } from "../app_intents"
 import { PLAIN, paintOf } from "../look"
 import type { Paint } from "../look"
@@ -24,11 +25,14 @@ export const More = () => <Image systemName="chevron.right" font={12} fontWeight
 
 /** 商品图. 示例数据里没有图, 用 sf: 开头的系统图标代替 */
 export function Fill(props: { url?: string; font: number }) {
+  if (props.url?.startsWith("icon:")) return <Image filePath={iconOf(props.url.slice(5))} resizable scaleToFill />
   const img = props.url?.startsWith("sf:") ? null : picOf(props.url)
   return img ? <Image image={img} resizable scaleToFill /> : <ZStack><Rectangle fill={C.fill} /><Image systemName={props.url?.startsWith("sf:") ? props.url.slice(3) : "shippingbox.fill"} font={props.font} foregroundStyle={props.url ? C.accent : C.dim} /></ZStack>
 }
 /** 「大片」的图. 平台只给了小图时不硬放大: 模糊的铺满, 清楚的放中间 */
 export function Cover(props: { url?: string; font: number; side: number; up?: number }) {
+  // 图标只有 200 见方, 不铺满, 放中间
+  if (props.url?.startsWith("icon:")) return <ZStack><Rectangle fill={C.fill} /><VStack padding={{ bottom: props.up ?? 0 }}><Pic url={props.url} size={props.side} /></VStack></ZStack>
   const img = props.url?.startsWith("sf:") ? null : picOf(props.url, true)
   if (!img) return <Fill url={props.url} font={props.font} />
   return Math.min(img.width, img.height) >= 600 ? <Image image={img} resizable scaleToFill /> : <ZStack><Image image={img} resizable scaleToFill padding={-40} blur={24} opacity={0.6} /><VStack padding={{ bottom: props.up ?? 0 }}><Pic url={props.url} size={props.side} /></VStack></ZStack>
@@ -53,12 +57,22 @@ export const whenOf = (t?: number) => !t ? "" : days(t) === 0 ? clockOf(t) : day
 export const hoursOf = (x: Tile) => openNow(x.hours)?.text ?? ""
 export const dots = (...all: (string | false | undefined)[]) => all.filter(Boolean).join(" · ")
 
-/** 上次查到的时间和刷新 */
-export const Again = (props: { at?: number; text?: string }) => <Button buttonStyle="plain" intent={LookIntent(undefined)}><HStack spacing={5} frame={{ height: 28 }} contentShape="rect"><Note text={props.text ?? whenOf(props.at)} size={11} /><Image systemName="arrow.clockwise" font={12} fontWeight="semibold" foregroundStyle={C.sub} /></HStack></Button>
+/** 上次查到的时间和刷新. 刚点过的写上结果.
+ * 箭头用开关不用按钮: 按钮没跑完之前系统不重画, 看不出点没点到; 开关一点就变成打开的样子(淡蓝圆), 重画后变回来. borderless 平时没有底.
+ * 箭头和数字差不多高, 往上抬一点: 尖角在上面, 居中时圆圈看着偏低.
+ * 平时和时间一样是灰的, 不和左边选中的那类抢. 圆比箭头大一圈, 往右让出去, 箭头才和下面的图对齐.
+ * 系统画的底是 25 高的扁块, 圆要比它小, 不然上下是平的. App 里的预览画不出带动作的开关 */
+export function Again({ data, text }: { data: WidgetDataCache; text?: string }) {
+  const icon = <Image systemName="arrow.clockwise" font={9} fontWeight="semibold" foregroundStyle={data.said ? C.accent : C.sub} padding={{ bottom: 2 }} />
+  return <HStack spacing={-2} padding={{ trailing: -7 }} frame={{ height: 28 }}>
+    <Note text={dots(text ?? whenOf(data.parcelsAt), data.said)} size={11} color={data.said ? C.accent : undefined} />
+    {Script.env === "widget" ? <Toggle value={false} intent={LookIntent(undefined)} toggleStyle="button" buttonStyle="borderless" controlSize="mini" frame={{ width: 24, height: 24 }} clipShape="circle" tint={C.accent}>{icon}</Toggle> : <HStack frame={{ width: 24, height: 24 }}>{icon}</HStack>}
+  </HStack>
+}
 export const Foot = ({ data }: { data: WidgetDataCache }) => (
   <HStack spacing={2} frame={{ height: 20 }}>
     {data.tiles.relogin ? <Note text={`${data.tiles.relogin} 个账号要重新登录`} size={11} color={C.tone("systemOrange")} bold /> : <Note text={data.tiles.month ? `本月收了 ${data.tiles.month} 件` : ""} size={11} />}
-    <Spacer minLength={4} /><Again text={data.parcelsAt ? dots(days(data.parcelsAt) > 0 && dayOf(data.parcelsAt), clockOf(data.parcelsAt)) : ""} />
+    <Spacer minLength={4} /><Again data={data} text={data.parcelsAt ? dots(days(data.parcelsAt) > 0 && dayOf(data.parcelsAt), clockOf(data.parcelsAt)) : ""} />
   </HStack>
 )
 

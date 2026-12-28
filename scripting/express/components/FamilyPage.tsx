@@ -100,7 +100,7 @@ export function HelpersPage() {
     const maybe = x.state === 'maybe', at = await Dialog.actionSheet({ title: `${x.name} ${x.phone}`.trim(), actions: maybe ? [{ label: '授权代取' }, { label: '拒绝', destructive: true }] : [{ label: '改称呼' }, { label: '取消授权', destructive: true }] })
     if (at === null) return null
     if (at === 1) {
-      if (maybe) { await rejectHelper(x); return '' }
+      if (maybe) { if (!await Dialog.confirm({ title: '拒绝这位？', message: `${x.name || x.phone} 不会再出现在这里。`, confirmLabel: '拒绝', cancelLabel: '不改了' })) return null; await rejectHelper(x); return '' }
       if (!await Dialog.confirm({ title: '取消授权？', message: `${x.name || x.phone} 以后不能再帮你取件。`, confirmLabel: '取消授权', cancelLabel: '不改了' })) return null
       await removeHelper(x)
       return ''

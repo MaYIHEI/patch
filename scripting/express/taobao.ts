@@ -197,6 +197,7 @@ export async function startQr(): Promise<QrLogin> {
 // ── 我的包裹 ────────────────────────────────────────────
 export type Parcel = {
   no: string
+  keys?: string[]        // 同一件用过的其他编号, 备注和「已收到」按这些也能找到
   company: string
   title: string
   group: 'pickup' | 'moving' | 'done'
@@ -244,18 +245,23 @@ export function groupOf(raw: string, status: string, atStation = false): Parcel[
   return atStation || /待取/.test(status) ? 'pickup' : raw === 'AGENT_SIGN' ? 'done' : 'moving'
 }
 
+const SIGNS: Record<string, string> = { bull: '•', middot: '·', amp: '&', nbsp: ' ', quot: '"', apos: "'", lt: '<', gt: '>', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', hellip: '…', mdash: '—', ndash: '–', times: '×', deg: '°', reg: '®', trade: '™', copy: '©' }
+/** 商品名里没转好的网页符号, 比如 &bull; */
+export const tidy = (name: string) => name.replace(/&(?:#(\d{2,5})|([a-z]{2,6}));/gi, (all, n, word) => n ? String.fromCharCode(Number(n)) : SIGNS[word.toLowerCase()] ?? all)
+
 export function toParcel(o: any): Parcel {
   const st = o.packageStation ?? o.package_station ?? o.station ?? o.pkgStation ?? {}
   const f = o.feature ?? {}, tel = str(o, 'receiverTel', 'receiver_tel')
   const code = [str(st, 'authCode', 'auth_code'), str(st, 'showPickupCode', 'show_pickup_code', 'pickUpCode', 'pickupCode'), str(f, 'stationOrderPickUpCode', 'station_order_pick_up_code')].find(x => !NO_CODE.test(x))
-  const raw = str(o, 'logisticsStatus', 'logistics_status').toUpperCase()
+  const raw = str(o, 'logisticsStatus', 'logistics_status').toUpperCase(), no = str(o, 'mailNo', 'mail_no'), id = str(o, 'packageId', 'orderCode', 'tradeId')
   const status = str(o, 'logisticsStatusDesc', 'packageStatusDesc') || raw
   const signed = str(o, 'signedDate', 'signed_date', 'signTime')
   const by = groupOf(raw, status, !!str(st, 'stationId', 'station_id'))
   const group = by === 'moving' && DATE.test(signed) ? 'done' : by
   const item = o.packageItem?.[0] ?? {}, inside = (Array.isArray(o.packageItem) ? o.packageItem : []).map((g: any) => ({ name: str(g, 'itemTitle', 'item_title', 'composeImageTitle'), pic: webImage(str(g, 'itemPic', 'item_pic')) })).filter((g: any) => g.name)
   return {
-    no: str(o, 'mailNo', 'mail_no'), trade: /^(TAOBAO|TMALL)$/.test(str(o, 'pkgSource')) && /^\d{10,}$/.test(str(o, 'tradeId')) ? str(o, 'tradeId') : undefined, company: str(o, 'partnerName', 'partner_name') || '快递', group, status,
+    // 刚下单的还没有运单号, 记已收到和备注要有别的编号
+    no, order: !no && id ? `cn:${id}` : undefined, keys: no && id ? [no, `cn:${id}`] : undefined, trade: /^(TAOBAO|TMALL)$/.test(str(o, 'pkgSource')) && /^\d{10,}$/.test(str(o, 'tradeId')) ? str(o, 'tradeId') : undefined, company: str(o, 'partnerName', 'partner_name') || '快递', group, status,
     title: str(f, 'recommendPackageTitle', 'recommend_package_title') || str(o, 'userRemark') || str(item, 'itemTitle', 'item_title', 'composeImageTitle') || str(f, 'waybillItemName') || (tel.length >= 11 ? `尾号 ${tel.slice(-4)} 的包裹` : '包裹'),
     code: group === 'pickup' ? code : undefined,
     oldCode: group === 'done' ? code : undefined,

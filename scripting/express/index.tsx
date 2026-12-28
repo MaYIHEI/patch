@@ -2,7 +2,7 @@ import { Navigation, Script, Intent } from "scripting"
 
 import { refreshInBackground } from "./background"
 import { calledByHome } from "./home-card"
-import { changed } from "./feed"
+import { changed, handOver } from "./feed"
 import { RootTabView } from "./components/RootTabView"
 import { INTENT_DATA_KEY, handleAnyData, safeRefreshWidget } from "./utils"
 import { refreshWidgetDataCacheFromStore } from "./dataStore"
@@ -83,6 +83,7 @@ async function run() {
     element: <RootTabView tab={Script.queryParameters?.tab} item={Script.queryParameters?.x} />,
     modalPresentationStyle: "fullScreen",
   })
+  await handOver().catch(e => console.error(e))
 
   Script.exit()
 }

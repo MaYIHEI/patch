@@ -1,5 +1,5 @@
 // 单一用途的: 按驿站、路线、取件码, 和锁屏的三种
-import { AccessoryWidgetBackground, Capsule, Circle, HStack, Image, Rectangle, Spacer, Text, VStack, ZStack } from "scripting"
+import { AccessoryWidgetBackground, Capsule, HStack, Image, Rectangle, Spacer, Text, VStack, ZStack } from "scripting"
 import type { Tile } from "../tiles"
 import { Big, C, Lately, Line, More, Note, Nothing, OpenL, OpenM, PART, Pic, Road, Sheet, Tap, dots, hoursOf, linkTo, low, opened, shop, stayOf, turn, whenOf } from "./parts"
 import type { P } from "./parts"
