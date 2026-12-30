@@ -1,5 +1,5 @@
 // 我的页往下看时, 头像被灵动岛吸进去. 形状在 sink.ts. 滚动位置只让头像这一块重画, 页面不动
-import { Circle, CustomShape, Rectangle, Spacer, VStack, ZStack, useEffect, useRef, useState } from 'scripting'
+import { Circle, PathShape, Rectangle, Spacer, VStack, ZStack, useEffect, useRef, useState } from 'scripting'
 import type { ScrollGeometry } from 'scripting'
 import { MOTION } from '../design'
 import { FACE, RING, at, blob, edgeOf, wayOf } from '../sink'
@@ -70,7 +70,7 @@ export function useSink() {
   return { sink: now, full, scroll }
 }
 /** 头像. face 是头像本身, children 是外面那圈. 有岛时整个画在页面最上面这层, 和岛用同一个位置算, 才不会一个快一个慢; 没有岛就跟着页面走 */
-export function Hero(props: { sink: Sink; face: any; children?: any }) {
+export function Hero(props: { sink: Sink; face: any; front?: any; children?: any }) {
   const s = useSunk(props.sink), { base, edge } = props.sink, { r, y, ring, blur, dark, top, seen } = at(s, base, edge), small = 0.3 + 0.7 * ring, k = r / (FACE / 2)
   const it = (
     <ZStack frame={{ width: RING, height: RING }} opacity={seen}>
@@ -82,12 +82,13 @@ export function Hero(props: { sink: Sink; face: any; children?: any }) {
           <Circle fill="black" opacity={dark} />
         </ZStack>
       </ZStack>
+      <ZStack frame={{ width: RING, height: RING }} scaleEffect={small} opacity={ring}>{props.front}</ZStack>
     </ZStack>
   )
   if (!edge) return it
   return (
     <ZStack alignment="top" frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'top' }} ignoresSafeArea allowsHitTesting={false} accessibilityHidden>
-      <VStack spacing={0} opacity={seen}><CustomShape value={s} path={(at, rect) => blob(at, base, edge, rect.width / 2)} fill="black" frame={{ width: 160, height: edge + 120 }} /><Spacer minLength={0} /></VStack>
+      <VStack spacing={0} opacity={seen}><PathShape path={blob(s, base, edge, 80)} fill="black" frame={{ width: 160, height: edge + 120 }} /><Spacer minLength={0} /></VStack>
       <VStack spacing={0} offset={{ x: 0, y: y - RING / 2 }}>{it}<Spacer minLength={0} /></VStack>
     </ZStack>
   )

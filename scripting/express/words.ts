@@ -54,5 +54,7 @@ export function openNow(hours: string | undefined, now = new Date()): { text: st
 
 /** 去掉商品名里【】的宣传. 整个名字都在括号里的不动 */
 export const plain = (title: string) => title.replace(/【[^】]*】/g, '').trim() || title
+/** 去掉物流后面「如遇问题请致电【客服热线：95311】」. 详情页照原文 */
+export const noHotline = (text: string) => text.replace(/[，,；;\s]?[^，,。；;【】[\]()（）\s]*[【[(（]?客服(热线|电话)[：:\s]*[\d-]+[】\])）]?/g, '').trim() || text
 /** 预计送达不一定准, 只当小字写 */
 export const guessOf = (eta?: string) => { const { day, hours } = arrive(eta); return day ? `预计${[day, hours].filter(Boolean).join(' ')}` : '' }

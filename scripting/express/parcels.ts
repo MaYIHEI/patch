@@ -5,7 +5,8 @@ import { dyAt, dyParcels, dyState } from './douyin'
 import { fcAt, fcParcels, fcState } from './fengchao'
 import { sfAt, sfOwn, sfParcels, sfState } from './sf'
 import { Shared } from './shared'
-import { SHOP_IDS, groupBy, kdTrace, pickCode, refused, shopAt, shopParcels, shopState, stationIn } from './shops'
+import { SHOP_IDS, catchUp, groupBy, hide, kdTrace, pickCode, pickIn, refused, savedSteps, seenTrace, shopAt, shopParcels, shopState, stationIn } from './shops'
+import { personOf } from './people'
 import { stationName } from './stations'
 import type { PickupInfo } from './types'
 
@@ -19,10 +20,10 @@ export const keyOf = (x: Parcel & { key?: string }) => x.key ?? ownKey(x)
 export const ownKey = (x: Parcel) => x.order ? x.part ? `${x.order}/${x.no}` : x.order : x.no
 
 /** 按上面的编号记的: 备注、关注、自己标的已取 */
-type Mark = { code?: string; typed?: { code: string; t: number }; note?: string; follow?: boolean; picked?: number; seen?: Parcel; t?: number }
+type Mark = { code?: string; typed?: { code: string; t: number }; note?: string; follow?: boolean; picked?: number; seen?: Parcel; t?: number; tail?: string }          // tail: 别人的顺丰件要用的手机号后四位
 type Book = Record<string, Mark>
-export type Item = Parcel & { from: 'account' | 'follow' | 'sms'; note?: string; picked?: boolean; pickedAt?: number; sms?: string; key?: string; sources?: string[] }
-// keys 是这件用过的全部编号, 合并以后也认得出原来的备注; sms 是短信里写的
+export type Item = Parcel & { from: 'account' | 'follow' | 'sms'; note?: string; picked?: boolean; pickedAt?: number; sms?: string; key?: string; sources?: string[]; who?: string }
+// keys 是这件用过的全部编号, 合并以后也认得出原来的备注; sms 是短信里写的; who 是家人的名字, 放在件上, 起了名字列表才会跟着重画
 
 // 一次要给每件都看一眼, 三百毫秒内不重读
 let held: { all: Book; t: number } | null = null
@@ -74,12 +75,12 @@ export function allItems(sms: PickupInfo[]): Item[] {
     const twin = x.no ? items.find(y => same(y.no, x.no)) : undefined
     if (twin) add(twin, x)
     if (!twin) items.push({ ...x, from: 'account' })
-    else if (x.shop === 'sf' && sfState() === 'ok') { if (twin.group !== 'done' && !(twin.group === 'pickup' && x.group === 'done' && left(x))) Object.assign(twin, { group: x.group, status: x.status, last: x.last ?? twin.last, code: x.code ?? twin.code, station: x.station ?? twin.station, eta: x.group === 'moving' ? x.eta ?? twin.eta : undefined, time: x.time ?? twin.time, steps: x.steps, ends: x.ends }) }     // 顺丰自己的状态最准
+    else if (x.shop === 'sf' && sfState() === 'ok') { if (twin.group !== 'done' && !(twin.group === 'pickup' && (x.group === 'done' ? left(x) : x.group === 'moving' && !(timeMs(x.time)! > timeMs(twin.time)!)))) Object.assign(twin, { group: x.group, status: x.status, last: x.last ?? twin.last, code: x.code ?? twin.code, station: x.station ?? twin.station, eta: x.group === 'moving' ? x.eta ?? twin.eta : undefined, time: x.time ?? twin.time, steps: x.steps, ends: x.ends }) }     // 顺丰自己的状态最准. 没给物流的、物流比别家旧的说不清, 别家说到站了就算到站
     else {
       if (!twin.pic && x.pic) Object.assign(twin, { pic: x.pic, title: x.title })
       if (x.shop !== 'sf') renew(twin, x)
       // 哪边先知道到站了就听哪边的, 取件码互相补
-      if (twin.group === 'moving' && x.group === 'pickup') Object.assign(twin, { group: 'pickup', status: x.status, eta: undefined, time: x.time ?? twin.time })
+      if (twin.group === 'moving' && x.group === 'pickup') Object.assign(twin, { group: 'pickup', status: x.status, eta: undefined, last: x.last ?? twin.last, time: x.time ?? twin.time })
       if (twin.group !== 'done' && x.group === 'done' && !(twin.group === 'pickup' && left(x))) Object.assign(twin, { group: 'done', status: x.status, eta: undefined, oldCode: twin.code, code: undefined, time: x.time ?? twin.time })
       if (twin.group === 'pickup') { twin.code ??= x.code; twin.station ??= x.station }
       else if (twin.group === 'moving') twin.eta ??= x.eta
@@ -98,6 +99,18 @@ export function allItems(sms: PickupInfo[]): Item[] {
   for (const [no, m] of Object.entries(all)) {
     if (m.follow && m.seen) items.filter(x => x.no === no).forEach(x => renew(x, m.seen!))
     if (m.follow && !known.has(no)) items.push({ ...(m.seen ?? { company: '快递', title: `尾号 ${no.slice(-4)}`, group: 'moving', status: '还没查到' }), no, from: 'follow' })
+  }
+  // 菜鸟列表里还在路上的: 单独查过的、抖音和商城那边的, 哪边新用哪边. 点进去也是这样, 两处才会一样
+  const open = items.filter(x => x.from === 'account' && !x.shop && x.group === 'moving' && !x.steps), saved = open.length ? savedSteps() : {}
+  for (const x of open) {
+    const y = shops.find(p => p.group === 'moving' && same(p.no, x.no)), way = y && { ...y, steps: y.steps ?? seenTrace(y, saved)?.steps }, seen = seenTrace(x, saved)
+    // 菜鸟列表那条没写时间, 还没单独问到时分不出先后. 另一边的物流里也有这条, 就是另一边新
+    const t = way?.steps && !seen?.steps[0]?.time && way.steps.some(p => hide(p.text) === hide(x.last ?? '')) ? { group: way.group, status: way.status, steps: way.steps } : seen && catchUp(seen, way), top = t?.steps[0]
+    if (!top) continue
+    // 状态和字要一起换. 代收点收下的不算签收, 等列表说
+    const group = t.group === 'moving' ? groupBy(top.status || t.status, top.text) : t.group, status = (hide(top.text) !== hide(x.last ?? '') && t.status) || x.status
+    if (group === 'done' && left({ ...x, status: t.status, last: top.text })) continue
+    Object.assign(x, { group, status: group === 'moving' ? status : group === 'pickup' ? '待取件' : t.group === 'done' ? t.status : '已签收', last: top.text, time: top.time || undefined, steps: t.steps, ...(group === 'moving' ? {} : { eta: undefined }), ...(group === 'pickup' ? { code: pickCode(top.text), station: x.station ?? stationIn(top.text) } : {}) })
   }
 
   // 平台没给取件码、自己填的. 先填上, 短信里同一个码的才会归到这件
@@ -124,22 +137,23 @@ export function allItems(sms: PickupInfo[]): Item[] {
     if (at && used.some(c => same(c.code, s.code) && c.t >= at)) continue
     rest.push(s)
   }
+  const took = (x: Item) => [ownKey(x), ...x.keys ?? [], x.no].some(k => all[k]?.picked)
   for (const s of rest) {
-    // 淘宝没给取件码的那件: 同一个驿站只有一件、一条短信时才敢对上
-    const lone = items.filter(x => x.group === 'pickup' && !x.code && matches(x, s))
+    // 淘宝没给取件码的那件: 同一个驿站只有一件、一条短信时才敢对上. 已经标了取走的不对, 不然这条短信跟着不见
+    const lone = items.filter(x => x.group === 'pickup' && !x.code && !took(x) && matches(x, s))
     if (lone.length === 1 && rest.filter(y => matches(lone[0], y)).length === 1) { lone[0].code = s.code; lone[0].sms = s.snippet || undefined; continue }
     extra.push(texted(s))
   }
   return [...items, ...extra].map(x => {
     // 换过编号的, 用记着东西的那个
     const key = [ownKey(x), ...x.keys ?? [], x.no, x.shop === 'jd' && x.no ? `jd:${x.no}` : ''].find(k => k && all[k]) || ownKey(x), m: Mark = all[key] ?? {}
-    x = { ...x, key, title: tidy(x.title), goods: x.goods?.map(g => ({ ...g, name: tidy(g.name) })), brief: x.brief && { ...x.brief, goods: x.brief.goods.map(g => ({ ...g, name: tidy(g.name) })) } }
+    x = { ...x, key, who: personOf(x.to), title: tidy(x.title), goods: x.goods?.map(g => ({ ...g, name: tidy(g.name) })), brief: x.brief && { ...x.brief, goods: x.brief.goods.map(g => ({ ...g, name: tidy(g.name) })) } }
     return m.picked && x.group !== 'done' ? { ...x, code: x.code ?? m.code, note: m.note, picked: true, pickedAt: m.picked, group: 'done', status: x.group === 'pickup' ? '已取' : '已收到' } : { ...x, note: m.note }
   })
 }
 
-export function pickByCode(code: string, picked: boolean, sms: PickupInfo[] = []) {
-  for (const x of allItems(sms)) {
+export function pickByCode(code: string, picked: boolean, items: Item[]) {
+  for (const x of items) {
     if (keyOf(x) && same(x.code, code) && (picked ? x.group === 'pickup' : x.picked)) setMark(keyOf(x), { picked: picked ? Date.now() : undefined, code: picked ? code : undefined })
   }
 }
@@ -153,19 +167,21 @@ export const asPickup = (x: Item): PickupInfo => {
   }
 }
 
-const fromTrace = (no: string, t: Trace): Parcel => ({
-  no, company: t.company, title: `尾号 ${no.slice(-4)}`, group: t.group, status: t.status || '还没有物流', last: t.steps[0]?.text, time: t.steps[0]?.time,
-  ...(t.group === 'pickup' && t.steps[0] ? { code: pickCode(t.steps[0].text), station: stationIn(t.steps[0].text) } : {}),
+export const fromTrace = (no: string, t: Trace): Parcel => ({
+  no, company: t.company, title: `尾号 ${no.slice(-4)}`, group: t.group, status: t.status || '还没有物流', last: t.steps[0]?.text, time: t.steps[0]?.time, ...(t.group === 'pickup' ? pickIn(t.steps) : {}),
 })
 
-export function follow(no: string, t: Trace) {
-  setMark(no, { follow: true, seen: fromTrace(no, t), t: Date.now() })
+export function follow(no: string, t: Trace, tail?: string) {
+  setMark(no, { follow: true, seen: fromTrace(no, t), t: Date.now(), ...(tail ? { tail } : {}) })
 }
 
 /** 只有单号时查物流: 京东的先问京东快递, 顺丰的先问顺丰, 没有再问菜鸟. 其他的问菜鸟 */
-export async function noTrace(no: string, force = false): Promise<Trace> {
+export async function noTrace(no: string, force = false, tail = markOf(no).tail): Promise<Trace> {
   const x: Parcel = { no, company: '', title: '', group: 'moving', status: '' }
-  const t = await kdTrace(x, no, false) ?? await sfOwn(no) ?? await loadTrace(no, force), last = t.steps[0]
+  const own = await kdTrace(x, no, false) ?? await sfOwn(no, tail), lock = typeof own === 'string' ? own : undefined
+  // 顺丰不给的, 自己淘宝买的菜鸟可能有
+  const got = own && typeof own !== 'string' ? own : await loadTrace(no, force).catch(e => { if (lock) return null; throw e })
+  const t: Trace = got && (!lock || got.steps.length) ? got : { company: '顺丰速运', group: 'moving', status: '', steps: [], lock }, last = t.steps[0]
   return t.group === 'moving' && last ? { ...t, group: groupBy(last.status || t.status, last.text), status: t.status || last.status } : t
 }
 

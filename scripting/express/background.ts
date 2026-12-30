@@ -2,6 +2,7 @@
 import { dyAt, fillDy, loadDy } from './douyin'
 import { fcAt, loadBoxes } from './fengchao'
 import { refreshWidgetDataCacheFromStore } from './dataStore'
+import { keepMap, keepShot, mapOf } from './map'
 import { loadUnsent } from './order'
 import { MB, log } from './log'
 import { refreshFollowed } from './parcels'
@@ -119,6 +120,8 @@ export async function lookNow(force = true, wait = 10_000, step?: (who: string) 
   over = true
   if (step) log(`这次${done ? '各家都查过了' : '没查完'}, 用了 ${Math.round((Date.now() - began) / 1000)} 秒`)
   await refreshWidgetDataCacheFromStore(true)
+  // 「路线图」那款: 到了没见过的城市要查坐标. 小组件自己查时不做, 内存不够. 点箭头的「正在查」只管二十秒, 别超过
+  if (!step) { const { list } = loadWidgetData().tiles; await Promise.race([keepMap(list).then(() => keepShot(mapOf(list))).catch(quiet), rest(Math.max(0, Math.min(4000, began + 19_000 - Date.now())))]) }
 }
 
 /** 小组件不查的时候也补图, 最多等五秒 */

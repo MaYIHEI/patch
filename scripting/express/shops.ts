@@ -21,7 +21,7 @@ export const SHOPS: Record<ShopId, { name: string; orders: string; enter?: strin
 export const SHOP_IDS: ShopId[] = ['jd', 'pdd', ...STORE_IDS]
 
 type Kept = { name: string; value: string; domain: string; path: string; isSecure: boolean; isHTTPOnly: boolean }
-type Login = { cookies: Kept[]; state: 'ok' | 'expired'; refused?: boolean; box?: string }      // refused: 后台没续上, 要打开脚本用网页再试. box: 上次从 BoxJS 读到的
+type Login = { cookies: Kept[]; state: 'ok' | 'expired'; refused?: boolean; box?: string; own?: number }      // refused: 后台没续上, 要打开脚本用网页再试. box: 上次从 BoxJS 读到的. own: 粘贴的, 自己续期, 存上次续的时间
 /** 单独查到的运单号和最新物流, 按订单存 */
 type Way = { t: number; no: string; nos?: string[]; company?: string; group?: Parcel['group']; status?: string; last?: string; code?: string; station?: string; time?: string; ordered?: string; eta?: string; many?: boolean; list?: string; v?: 2 }      // 没有 v 的是旧版本查的, 可能漏了时间
 type Orders = { v: 3; b?: 2; t: number; items: Parcel[]; shape: string }      // v 不对的是旧版本存的, 重新查. b 不是 2 的存得不全, 早点重读
@@ -47,22 +47,47 @@ pddFresh.save = (token, sent) => {
   log('拼多多: 平台给了新的登录, 已存下')
 }
 
+const pddOf = (x: Login | null, name = 'PDDAccessToken') => x?.cookies.find(c => c.name === name)?.value ?? ''
+const pddCookies = (token: string, uid: string, uin: string): Kept[] => Object.entries({ PDDAccessToken: token, pdd_user_id: uid, pdd_user_uin: uin }).filter(([, value]) => value).map(([name, value]) => ({ name, value, domain: '.yangkeduo.com', path: '/', isSecure: true, isHTTPOnly: true }))
+
 // 会抓包的人: paperclip 的拼多多签到脚本记下 App 的登录, 每天给它续期. 这里只从 BoxJS 读, 不自己续
 async function readBox(): Promise<{ token: string; cookies: Kept[] }> {
   const text = await fetch('https://boxjs.com/query/data/pinduoduo_cookie', { timeout: 4 } as any).then(r => r.text()).catch(() => { throw new ParcelError('net', '连不上 BoxJS，确认代理软件开着、装了 BoxJS') })
   const got = parsedText(parsedText(text)?.val)
   if (!s(got?.token)) throw new ParcelError('login', 'BoxJS 里没有拼多多的登录，先装好拼多多签到脚本，再打开一次拼多多 App')
-  const cookies = Object.entries({ PDDAccessToken: s(got.token), pdd_user_id: s(got.uid), pdd_user_uin: s(got.uin) }).filter(([, value]) => value).map(([name, value]) => ({ name, value, domain: '.yangkeduo.com', path: '/', isSecure: true, isHTTPOnly: true }))
-  return { token: s(got.token), cookies }
+  return { token: s(got.token), cookies: pddCookies(s(got.token), s(got.uid), s(got.uin)) }
 }
 export async function importPdd() {
   const { token, cookies } = await readBox()
   shopLogout('pdd')
   saveLogin('pdd', { cookies, state: 'ok', box: token })
 }
-/** 每次查之前看一眼签到脚本有没有换新登录. 只问本机的 BoxJS, 不碰拼多多. 过期了的也靠它恢复 */
+/** 没装签到脚本的人: 粘贴抓包来的. 整段 Cookie、整个请求都认, 接口请求里的名字是 accesstoken 和 pdduid */
+export function pastePdd(text: string) {
+  const find = (names: string) => text.match(new RegExp(`(?:^|[^\\w])(?:${names})["']?\\s*[=:]\\s*["']?([\\w-]+)`, 'i'))?.[1] ?? ''
+  const token = find('PDDAccessToken|access_?token'), uid = find('pdd_user_id|pdduid')
+  if (token.length <= 20) throw new ParcelError('login', '剪贴板里没有拼多多的登录信息，要有 PDDAccessToken 那一项')
+  if (!/^\d+$/.test(uid)) throw new ParcelError('login', '还缺 pdd_user_id 那一项，把整段 Cookie 都复制过来')
+  shopLogout('pdd')
+  saveLogin('pdd', { cookies: pddCookies(token, uid, find('pdd_user_uin')), state: 'ok', own: 0 })
+}
+/** 粘贴的那份每天续一次, 和签到脚本发的是同一个请求. 过没过期由查订单时看, 没续上也不动它 */
+const PDD_APP = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_0_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 ===  iOS/27.0.1 Model/iPhone15,3 BundleID/com.xunmeng.pinduoduo AppVersion/8.37.0 AppBuild/202612201602 pversion/0'
+async function keepOwn(from: Login) {
+  const token = pddOf(from)
+  const got = await fetch(`https://api.pinduoduo.com/api/galilei/refresh/token?pdduid=${pddOf(from, 'pdd_user_id')}`, {
+    method: 'POST', timeout: 8, headers: { 'User-Agent': PDD_APP, 'Content-Type': 'application/json;charset=UTF-8', accesstoken: token }, body: JSON.stringify({ access_token: token }),
+  } as any).then(async r => parsedText(await r.text()) ?? {}).catch(() => null), old = readLogin('pdd')
+  if (!got) return log('拼多多续期: 没连上, 下次再续')
+  if (old?.own !== from.own || pddOf(old) !== token) return          // 途中换过登录
+  const fresh = s(got.access_token), ok = fresh.length > 20
+  saveLogin('pdd', { ...old!, own: Date.now(), cookies: ok ? old!.cookies.map(c => c.name === 'PDDAccessToken' ? { ...c, value: fresh } : c) : old!.cookies })
+  log(`拼多多续期: ${!ok ? `没续上, ${s(got.error_code) === '40001' ? '平台说登录失效了' : `代码 ${s(got.error_code) || '没有'}`}` : fresh === token ? '正常, 还是原来那个' : '换了新的'}`)
+}
+/** 每次查之前: 粘贴的看要不要续期; 从 BoxJS 来的看一眼签到脚本有没有换新登录, 只问本机的 BoxJS, 不碰拼多多, 过期了的也靠它恢复 */
 export async function syncPdd() {
   const from = readLogin('pdd')
+  if (from?.own !== undefined && from.state === 'ok' && Date.now() - from.own > 86400_000) await keepOwn(from)
   if (!from?.box) return
   const got = await readBox().catch(() => null), old = readLogin('pdd')
   if (!got || !old?.box || old.box !== from.box || got.token === old.box) return
@@ -196,8 +221,8 @@ async function keep(id: ShopId, web: WebViewController, seen: boolean): Promise<
     .map(({ name, value, domain, path, isSecure, isHTTPOnly }) => ({ name, value, domain, path, isSecure, isHTTPOnly }))
   if (cookie ? !cookies.some(c => c.name === cookie && from(c, site)) : !seen) return false
   if (eras.has(web) && eras.get(web) !== eraOf(id)) return false          // 读 Cookie 的时候退出了
-  const box = readLogin(id)?.box
-  saveLogin(id, { cookies, state: 'ok', ...(box ? { box } : {}) })
+  const { box, own } = readLogin(id) ?? {}
+  saveLogin(id, { cookies, state: 'ok', ...(box ? { box } : {}), ...(own !== undefined ? { own } : {}) })
   return true
 }
 
@@ -234,6 +259,7 @@ export async function stuck(id: ShopId, web: WebViewController, what: string): P
 const parsedText = (v: any) => { try { return JSON.parse(String(v || 'null')) } catch { return null } }
 /** 让用户在官方页面里登录或验证. show 负责把网页显示出来, 关掉才返回 */
 export async function openShop(id: ShopId, show: (web: WebViewController) => Promise<void>, url?: string) {
+  const was = id === 'pdd' ? pddOf(readLogin(id)) : ''
   await visit(id, async (web, caught, extra) => {
     web.loadURL(url ?? SHOPS[id].enter ?? SHOPS[id].orders)
     await show(web)
@@ -245,7 +271,8 @@ export async function openShop(id: ShopId, show: (web: WebViewController) => Pro
     if (caught.length) store(id, caught)
     if (url) return
     const mine = readLogin(id)
-    if (mine?.box) saveLogin(id, { cookies: mine.cookies, state: 'ok' })          // 改用网页登录了, 不再跟着 BoxJS 换
+    // 改用网页登录了, 不再跟着 BoxJS 换, 也不自己续. 只是去过一下验证时登录没变, 照旧
+    if ((mine?.box || mine?.own !== undefined) && pddOf(mine) !== was) saveLogin(id, { cookies: mine.cookies, state: 'ok' })
     // 可能换了账号, 以前补的取件码不留; 列表标成旧的, 接着就去补全
     if (id === 'jd' || id === 'pdd') AppStorage.remove(HINTS[id])
     const now = cached(id)
@@ -269,6 +296,17 @@ export function pickCode(text: string): string | undefined {
 }
 export const stationIn = (text: string) => text.match(/【([^】]{2,40}?(?:驿站|自提点|代收点|快递柜|自提柜|丰巢|门卫|超市)[^】]{0,20})】/)?.[1]
 export const groupBy = (status: string, last: string): Parcel['group'] => DONE.test(status) ? 'done' : AT_STATION.test(status + last) || pickCode(last) ? 'pickup' : 'moving'
+/** 到站以后又来的物流可能没写取件码, 往前找. 换了驿站或者又上过路, 以前的码就不能用了 */
+export function pickIn(steps: Step[]): { code?: string; station?: string } {
+  let station: string | undefined
+  for (const [i, p] of steps.entries()) {
+    const here = stationIn(p.text), code = pickCode(p.text)
+    if (i && (groupBy(p.status, p.text) !== 'pickup' || (here && station && here !== station))) break
+    station ??= here
+    if (code) return { code, station }
+  }
+  return { station }
+}
 const titled = (name: string, n: number) => name + (n > 1 ? ` 等 ${n} 件` : '')
 
 // 京东订单页有新旧两版, 京东自己决定打开哪个, 字段名不一样. 新版里还有不是京东订单的包裹, 只有 waybillFloor
@@ -1218,9 +1256,11 @@ const traces = new Map<string, { t: number; data: Trace; map: boolean; asked?: b
 const maps: Partial<Record<ShopId, string>> = {}      // 排查用: 上次打开物流页有没有拿到地图
 
 export const hide = (text: string) => text.replace(/(1[3-9]\d)\d{4}(\d{4})(?!\d)/g, '$1****$2')
+/** 存着的全部物流. 有几百 KB, 一次看好几件的先读出来再传给 seenTrace */
+export const savedSteps = () => AppStorage.get<Record<string, Trace>>(STEPS_KEY) ?? {}
 /** 刚查过的先拿来显示, 地图可能还没有 */
-export function seenTrace(x: Parcel): Trace | null {
-  const old: (Trace & { last?: string }) | undefined = traces.get(wayKey(x))?.data ?? AppStorage.get<Record<string, Trace>>(STEPS_KEY)?.[wayKey(x)], top = old?.steps[0]
+export function seenTrace(x: Parcel, saved?: Record<string, Trace>): Trace | null {
+  const old: (Trace & { last?: string }) | undefined = traces.get(wayKey(x))?.data ?? (saved ?? savedSteps())[wayKey(x)], top = old?.steps[0]
   // 列表后来又更新过, 最新一条放最前面. 列表没写时间的, 看是不是还是存的时候那条
   if (old && top && x.last && !old.steps.some(p => p.text === x.last || p.text === hide(x.last!)) && (x.time && top.time ? x.time > top.time : old.last !== x.last)) return { ...old, group: x.group, status: x.status, steps: [{ time: x.time ?? '', status: x.status, text: x.last, province: '', city: '' }, ...old.steps] }
   return old
@@ -1239,6 +1279,18 @@ function keepSteps(key: string, d: Trace, last?: string) {
   const own = { last, company: d.company, group: d.group, status: d.status, eta: d.group === 'done' ? undefined : d.eta, steps: d.steps.slice(0, 40).map(p => ({ time: p.time, status: p.status, text: hide(p.text), province: p.province, city: p.city })) }
   AppStorage.set(STEPS_KEY, Object.fromEntries([[key, own], ...Object.entries(others)].slice(0, 60)))
 }
+/** 列表又变了, 拿到的却还是刚才问的那份. 存了会当成已经查过, 等下次再问 */
+function behind(x: Parcel, t: Trace): boolean {
+  const old = savedSteps()[wayKey(x)] as (Trace & { last?: string }) | undefined
+  return !!old?.steps[0] && old.last !== x.last && t.steps[0].time <= old.steps[0].time && !t.steps.some(p => hide(p.text) === hide(x.last ?? ''))
+}
+/** 菜鸟列表里的件, 点开时、替别家问时查到的也存下, 主页跟着变 */
+export function keepOpened(no: string, t: Trace): boolean {
+  const x = cachedParcels()?.items.find(p => p.no === no && p.group === 'moving')
+  if (!x || !t.steps.length || behind(x, t)) return false
+  keepSteps(wayKey(x), { ...t, eta: undefined }, x.last)
+  return true
+}
 
 /** 淘宝和菜鸟的列表里只有最新一条. 在路上的一件件补全部物流, 最新一条变了才再查, 一次最多 6 件 */
 export async function fillSteps(onEach: () => void): Promise<void> {
@@ -1247,7 +1299,7 @@ export async function fillSteps(onEach: () => void): Promise<void> {
   for (const [i, x] of due.entries()) {
     if (i) await sleep(1200)
     const t = await loadTrace(x.no)
-    if (t.steps.length) { keepSteps(wayKey(x), { ...t, eta: undefined }, x.last); onEach() }          // 最新一条没变就不会再查, 存着的预计送达会过时, 不存
+    if (t.steps.length && !behind(x, t)) { keepSteps(wayKey(x), { ...t, eta: undefined }, x.last); onEach() }          // 最新一条没变就不会再查, 存着的预计送达会过时, 不存
   }
 }
 
@@ -1288,7 +1340,7 @@ async function askTrace(x: Parcel, force: boolean, map: boolean, open: boolean):
   }
   // 下拉时还是问一次, 可能刚发货
   if (x.shop === 'pdd' && unsent(x) && !force) return { company: x.company, group: x.group, status: x.status, steps: [] }
-  const ask = async (no: string) => { if (!no) return null; try { const t = await loadTrace(no, force); return t.steps.length ? t : null } catch { return null } }
+  const ask = async (no: string) => { if (!no) return null; try { const t = await loadTrace(no, force); keepOpened(no, t); return t.steps.length ? t : null } catch { return null } }
   let no = x.no, trace: Trace | null = null, page: PageRead | undefined
   if (x.shop === 'jd') {
     trace = await kdTrace(x, no, map)
@@ -1349,10 +1401,10 @@ export async function jdMore(x: Parcel): Promise<(More & { steps?: Step[]; track
   const part = whole(x, !!page.more?.packages, page.more?.packages, hit.data.group) ? { group: 'moving' as const, status: '部分包裹已签收' } : {}
   // 京东快递的从揽收开始, 京东订单里还有下单和仓库的. 一样新又更全时换成它
   const full = hit.data.group === 'moving' && page.steps.length > hit.data.steps.length && page.steps[0].time >= hit.data.steps[0].time ? { steps: page.steps } : {}
-  const more = { ...page.more, ...road, ...part, ...full }
+  const more = { ...page.more, ...road, ...part, ...full }, top = full.steps?.[0] && groupBy(full.steps[0].status, full.steps[0].text) === 'moving' ? full.steps[0] : undefined
   hit.data = { ...hit.data, ...more }
   const known = ways(), w = known[wayKey(x)]
-  if (w) AppStorage.set(WAYS_KEY, { ...known, [wayKey(x)]: { ...w, ...part, ...(page.more?.packages ? { many: true } : {}), eta: more.eta ?? w.eta, code: page.code ?? w.code, station: page.station ?? w.station } })
+  if (w) AppStorage.set(WAYS_KEY, { ...known, [wayKey(x)]: { ...w, ...part, ...(page.more?.packages ? { many: true } : {}), ...(top ? { last: top.text, time: top.time } : {}), eta: more.eta ?? w.eta, code: page.code ?? w.code, station: page.station ?? w.station } })
   return more
 }
 

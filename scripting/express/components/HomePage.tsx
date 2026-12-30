@@ -1,11 +1,11 @@
-// 包裹页: 问候、结论、四个数, 下面是看板
+// 包裹页: 问候、结论、每一段几件, 下面是看板
 import { AppEvents, Button, HStack, Image, NavigationStack, ProgressView, RoundedRectangle, ScrollView, ScrollViewReader, Script, Spacer, Text, VStack, ZStack, useEffect, useRef, useState } from 'scripting'
 import { BRANDS } from '../accounts'
 import { FONT, GAP, MOTION } from '../design'
 import { askedAt, autoLoad, follow, handOver, SOURCES, load, reread, resume, stateOf, useFeed } from '../feed'
 import type { Source } from '../feed'
 import { log } from '../log'
-import { ACCENT, Backdrop, Card, Empty, Fit, SIDE, Wide } from '../kit'
+import { ACCENT, Backdrop, Card, Cells, Empty, Fit, SIDE, Wide } from '../kit'
 import { readAt, stay } from '../parcels'
 import { shut } from '../swipe'
 import { agoOf } from '../words'
@@ -42,7 +42,7 @@ const Waiting = () => {
 }
 
 /** first 是从小组件点进来的那件, 直接打开它. home 是放在 Scripting 首页时: 没有关闭, 换成身份码和我的 */
-export function HomePage(props: { onClose?: () => void; first?: string; home?: { mine: () => void; code: () => void } }) {
+export function HomePage(props: { onClose?: () => void; first?: string; home?: { mine: () => void; code: () => void; newer: boolean } }) {
   const { items, loading, ready } = useFeed()
   const [hold] = useState(newHold)
   const [act] = useState<Act>(() => ({ open: opener(hold), all: () => hold.go('all'), station: id => hold.go({ station: id }) }))
@@ -51,7 +51,7 @@ export function HomePage(props: { onClose?: () => void; first?: string; home?: {
   // 有人切后台再回来, 页面的深浅会变. 记下是谁先变的
   useEffect(() => {
     let shade = Device.colorScheme
-    const at = (p: string) => { if (p !== 'inactive') log(`外观: ${p}, 系统 ${Device.colorScheme}, 页面 ${shade}`) }, turn = (c: 'light' | 'dark') => { log(`外观: 页面 ${shade} → ${c}, 系统 ${Device.colorScheme}`); shade = c }
+    const at = (p: string) => log(`外观: ${p}, 系统 ${Device.colorScheme}, 页面 ${shade}`), turn = (c: 'light' | 'dark') => { log(`外观: 页面 ${shade} → ${c}, 系统 ${Device.colorScheme}`); shade = c }
     AppEvents.scenePhase.addListener(at)
     AppEvents.colorScheme.addListener(turn)
     return () => { AppEvents.scenePhase.removeListener(at); AppEvents.colorScheme.removeListener(turn) }
@@ -85,27 +85,28 @@ export function HomePage(props: { onClose?: () => void; first?: string; home?: {
   return (
     <NavigationStack>
       <ZStack navigationTitle="包裹" navigationBarTitleDisplayMode="inline" toolbar={{
-        topBarLeading: props.home ? <Button title="我的" systemImage="person.crop.circle" action={props.home.mine} /> : <Button title="关闭" systemImage="xmark" action={props.onClose!} />,
+        topBarLeading: props.home ? <Button title="我的" systemImage={props.home.newer ? 'person.crop.circle.badge' : 'person.crop.circle'} action={props.home.mine} /> : <Button title="关闭" systemImage="xmark" action={props.onClose!} />,
         topBarTrailing: [...(props.home ? [<Button key="code" title="身份码" systemImage="barcode" action={props.home.code} />] : []), <Button key="find" title="搜索" systemImage="magnifyingglass" action={() => hold.go('search')} />, <Button key="add" title="添加" systemImage="plus" action={() => hold.go('add')} />],
       }}>
         <Backdrop />
         <Door hold={hold} />
         <ScrollViewReader>{reader => { top.current = () => withAnimation(MOTION.move(), () => reader.scrollTo('head', 'top')); return <ScrollView scrollIndicator="hidden" onScrollPhaseChange={(_, now) => { if (now === 'interacting') shut() }} refreshable={() => load(true)}>
-          <Fit><VStack alignment="leading" spacing={GAP} padding={{ horizontal: SIDE, bottom: 30 }}>
-            <VStack key="head" alignment="leading" spacing={3} padding={{ horizontal: 4, bottom: 4 }}>
+          <Fit><VStack padding={{ horizontal: SIDE, bottom: 30 }}><Cells parts={[
+            { key: 'head', view: <VStack alignment="leading" spacing={3} padding={{ horizontal: 4, bottom: 4 }}>
               <Text font={FONT.text} fontWeight="semibold" foregroundStyle={ACCENT}>{hello}</Text>
               <Text font={30} fontWeight="bold" contentTransition="numericText">{head}</Text>
               <Text font={FONT.text} foregroundStyle="secondaryLabel">{sub}</Text>
-            </VStack>
-            <Troubles key="trouble" onLogin={() => hold.go('accounts')} />
-            {wait.length + move.length && wait.length + move.length + unsent.length > 1 ? <Counts items={items} go={id => withAnimation(MOTION.move(), () => reader.scrollTo(id, 'top'))} /> : null}
-            {fresh ? <Waiting key="waiting" /> : !ready ? null : !items.length ? none ? <First key="first" login={() => hold.go('accounts')} add={() => hold.go('add')} /> : <Empty key="empty" icon="shippingbox" title="还没有包裹" text="下单后会自己出现，下拉可以再查一次。" /> : !wait.length && !move.length && !unsent.length ? <Calm key="calm" /> : null}
-            {items.length ? <Board items={items} act={act} /> : null}
-            {none && items.length ? <Wide text="登录账号，看我的包裹" act={() => hold.go('accounts')} /> : null}
-            <HStack spacing={6} frame={{ maxWidth: 'infinity' }} padding={{ top: 8 }}>
+            </VStack> },
+            { key: 'trouble', view: <Troubles onLogin={() => hold.go('accounts')} /> },
+            wait.length + move.length + unsent.length > 1 && { key: 'counts', view: <Counts items={items} go={id => withAnimation(MOTION.move(), () => reader.scrollTo(id, 'top'))} /> },
+            fresh ? { key: 'waiting', view: <Waiting /> } : !ready ? null : !items.length ? none ? { key: 'first', view: <First login={() => hold.go('accounts')} add={() => hold.go('add')} /> } : { key: 'empty', view: <Empty icon="shippingbox" title="还没有包裹" text="下单后会自己出现，下拉可以再查一次。" /> } : !wait.length && !move.length && !unsent.length ? { key: 'calm', view: <Calm /> } : null,
+            items.length && { key: 'board', view: <Board items={items} act={act} /> },
+            none && items.length && { key: 'login', view: <Wide text="登录账号，看我的包裹" act={() => hold.go('accounts')} /> },
+            { key: 'foot', view: <HStack spacing={6} frame={{ maxWidth: 'infinity' }} padding={{ top: 8 }}>
               {loading ? <ProgressView controlSize="mini" /> : null}
               <Text font={FONT.tag} foregroundStyle="tertiaryLabel">{[loading ? '正在更新' : at ? agoOf(at) : '', `版本 ${Script.metadata.version}`].filter(Boolean).join(' · ')}</Text>
-            </HStack>
+            </HStack> },
+          ]} />
           </VStack></Fit>
         </ScrollView> }}</ScrollViewReader>
       </ZStack>

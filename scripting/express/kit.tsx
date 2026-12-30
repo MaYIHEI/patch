@@ -1,7 +1,7 @@
 // kit.tsx — 页面共用的零件: 顶上很淡的颜色 + 圆角白卡 + 行. 蓝色只给能点的和进度, 红绿橙只表示状态
 // 只给 App 页面用, 不进小组件. 颜色字号间距都从 design.ts 取
 import {
-  Button, Capsule, HStack, Image, LazyVStack, NavigationLink, Picker, Rectangle, RoundedRectangle, ScrollView, ScrollViewReader, Spacer, Text, Toggle, UnevenRoundedRectangle, VStack, ZStack, gradient, useState,
+  Button, Capsule, Circle, HStack, Image, LazyVStack, NavigationLink, Picker, Rectangle, RoundedRectangle, ScrollView, ScrollViewReader, Spacer, Text, Toggle, UnevenRoundedRectangle, VStack, ZStack, gradient, useObservable, useRef, useState,
 } from 'scripting'
 import type { Color } from 'scripting'
 import { FONT, GAP, MOTION, PAD, RADIUS, STATE } from './design'
@@ -64,30 +64,62 @@ export function Card(props: { inner?: number; also?: Also; children?: any }) {
   )
   return props.also ? <Swipe also={props.also}>{card}</Swipe> : card
 }
+// Scripting 里带编号的东西, 内容变一点就整块重画, 正在挪位置时看着是新旧两份叠在一起, 连每次新写的函数都算变了.
+// 所以会增减的一组, 外面只放不变的格子, 内容放在格子里, 变了由格子自己重画, 这样才会真的滑过去
+export type Part = { key: string; view: any }
+type Slot = { view: any; n: number; again?: () => void }
+// 不用 useState: 它的 set 会先读一次旧值, 外面画的时候一调, 就变成任何一格变了外面都整个重画
+function Cell(props: { slot: Slot }) {
+  const { slot } = props, turn = useObservable(0)
+  turn.value          // 读了才会跟着重画
+  slot.again = () => turn.setValue(++slot.n)
+  return slot.view
+}
+export function useCells() {
+  const [slots] = useState(() => new Map<string, Slot>())
+  const put = (key: string, view: any) => { const s = slots.get(key); if (s) { s.view = view; s.again?.() } }
+  const cells = (parts: (Part | null | false | undefined | 0)[]) => {
+    const all = parts.filter(Boolean) as Part[], keys = new Set(all.map(p => p.key))
+    for (const k of [...slots.keys()]) if (!keys.has(k)) slots.delete(k)
+    return all.map(p => { slots.has(p.key) ? put(p.key, p.view) : slots.set(p.key, { view: p.view, n: 0 }); return <Cell key={p.key} slot={slots.get(p.key)!} /> })
+  }
+  return { cells, put }
+}
+/** 竖着排的几段, 有的会来有的会走 */
+export function Cells(props: { parts: (Part | null | false | undefined | 0)[]; gap?: number }) {
+  const { cells } = useCells()
+  return <VStack alignment="leading" spacing={props.gap ?? GAP}>{cells(props.parts)}</VStack>
+}
+
 /** 几段拼成的一张卡. lazy: 很长的列表用, 快露出来的才画. also 有值的那段能单独左滑走, 滑的时候它自己长出圆角, 上下两段跟着让开 */
 export function Stack(props: { parts: { key: string; also?: Also; line?: number; view: any }[]; lazy?: boolean }) {
-  const { parts } = props, Box = props.lazy ? LazyVStack : VStack, [up, setUp] = useState('')
-  const lift = (key: string) => (on: boolean) => { withAnimation(MOTION.swap(), () => setUp(was => on ? key : was === key ? '' : was)) }
-  return (
-    <Box spacing={0}>
-      {parts.map((p, i) => {
-        const mine = up === p.key, a = !i || mine || up === parts[i - 1].key ? RADIUS : 0, b = i === parts.length - 1 || mine || up === parts[i + 1].key ? RADIUS : 0
-        const slab = (
-          <VStack alignment="leading" spacing={0} frame={{ maxWidth: 'infinity', alignment: 'topLeading' }}
-            background={<UnevenRoundedRectangle topLeadingRadius={a} topTrailingRadius={a} bottomLeadingRadius={b} bottomTrailingRadius={b} style="continuous" fill="secondarySystemGroupedBackground" />}>
-            {i && p.line !== undefined ? <VStack spacing={0} opacity={a ? 0 : 1}><Rule left={p.line} /></VStack> : null}{p.view}
-          </VStack>
-        )
-        return p.also ? <Swipe key={p.key} also={p.also} lift={lift(p.key)}>{slab}</Swipe> : <VStack key={p.key} spacing={0}>{slab}</VStack>
-      })}
-    </Box>
-  )
+  const { parts } = props, Box = props.lazy ? LazyVStack : VStack, { cells, put } = useCells(), now = useRef({ parts, up: '' }).current
+  now.parts = parts
+  const near = (i: number, key: string) => !!key && [now.parts[i - 1], now.parts[i], now.parts[i + 1]].some(p => p?.key === key)
+  const lift = (key: string) => (on: boolean) => {
+    const was = now.up, next = on ? key : was === key ? '' : was
+    if (next === was) return
+    now.up = next
+    withAnimation(MOTION.swap(), () => now.parts.forEach((p, i) => { if (near(i, was) || near(i, next)) put(p.key, draw(i)) }))          // 只动它和上下两行
+  }
+  const draw = (i: number) => {
+    const all = now.parts, p = all[i], { up } = now, mine = up === p.key, a = !i || mine || up === all[i - 1].key ? RADIUS : 0, b = i === all.length - 1 || mine || up === all[i + 1].key ? RADIUS : 0
+    const slab = (
+      <VStack alignment="leading" spacing={0} frame={{ maxWidth: 'infinity', alignment: 'topLeading' }}
+        background={<UnevenRoundedRectangle topLeadingRadius={a} topTrailingRadius={a} bottomLeadingRadius={b} bottomTrailingRadius={b} style="continuous" fill="secondarySystemGroupedBackground" />}
+        overlay={{ alignment: 'top', content: <VStack spacing={0} opacity={p.line === undefined || a ? 0 : 1} allowsHitTesting={false}><Rule left={p.line} /></VStack> }}>{p.view}</VStack>
+    )
+    return p.also ? <Swipe also={p.also} lift={lift(p.key)}>{slab}</Swipe> : slab
+  }
+  return <Box spacing={0}>{cells(parts.map((p, i) => ({ key: p.key, view: draw(i) })))}</Box>
 }
 export const Rule = (props: { left?: number }) => <Rectangle fill="separator" frame={{ height: 0.5 }} padding={{ leading: props.left ?? 0 }} />
 /** 一行一行的卡, 中间自动加线. slide 是每一行的左滑和长按 */
 export function Rows(props: { left?: number; slide?: (Also | undefined)[]; lazy?: boolean; children?: any }) {
-  const rows = list(props.children), left = props.left ?? 52
-  if (props.slide) return <Stack lazy={props.lazy} parts={rows.map((row, i) => ({ key: String(row.key ?? i), also: props.slide![i], line: left, view: row }))} />
+  const rows = list(props.children), left = props.left ?? 52, seen = new Set<string>()
+  // 编号在 props 里, 不在 row.key. 用第几行当编号的话, 拿走一行后下一行会接着它的样子: 跟着看不见两秒半
+  const keyAt = (row: any, i: number) => { let k = String(row.props?.key ?? i); if (seen.has(k)) k += `#${i}`; seen.add(k); return k }
+  if (props.slide) return <Stack lazy={props.lazy} parts={rows.map((row, i) => ({ key: keyAt(row, i), also: props.slide![i], line: left, view: { ...row, props: { ...row.props, key: undefined } } }))} />
   return <Card inner={0}>{rows.flatMap((row, i) => i ? [<Rule key={`rule${i}`} left={left} />, row] : [row])}</Card>
 }
 export const Title = (props: { text: string; more?: string }) => (
@@ -149,8 +181,8 @@ export const NavRow = (props: Label & { value?: string; destination: any }) => (
   <NavigationLink destination={props.destination} buttonStyle="plain"><Line {...props}><Value text={props.value} /><Chevron /></Line></NavigationLink>
 )
 /** 点一下执行 */
-export const ActionRow = (props: Label & { value?: string; action: () => void; disabled?: boolean; more?: boolean }) => (
-  <Button action={props.action} buttonStyle="plain" disabled={props.disabled}><Line {...props}><Value text={props.value} />{props.more ? <Image systemName="ellipsis" font={17} foregroundStyle="secondaryLabel" /> : null}</Line></Button>
+export const ActionRow = (props: Label & { value?: string; action: () => void; disabled?: boolean; more?: boolean; dot?: boolean }) => (
+  <Button action={props.action} buttonStyle="plain" disabled={props.disabled}><Line {...props}>{props.dot ? <Circle fill="systemRed" frame={{ width: 8, height: 8 }} /> : null}<Value text={props.value} />{props.more ? <Image systemName="ellipsis" font={17} foregroundStyle="secondaryLabel" /> : null}</Line></Button>
 )
 export const ToggleRow = (props: Label & { value: boolean; onChanged: (v: boolean) => void }) => (
   <Line {...props}><Toggle title={props.title} labelsHidden value={props.value} onChanged={props.onChanged} /></Line>

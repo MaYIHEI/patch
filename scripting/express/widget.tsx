@@ -8,7 +8,7 @@ import { getLook, paintOf } from "./look"
 import type { Family } from "./look"
 import { draw, styleOf } from "./styles"
 import { lackPics } from "./tiles"
-import { justRedrawn, justTapped, loadWidgetData, saidNow, viewOf } from "./widgetData"
+import { drawn, justRedrawn, justTapped, loadWidgetData, saidNow, viewOf } from "./widgetData"
 
 /** 存储是过一会儿才写进磁盘的, 小组件一交出去就被挂起. 先等一下, 不然刚下的图和记录会丢 */
 const settle = () => new Promise<void>(ok => { setTimeout(ok, 300) })
@@ -42,6 +42,7 @@ async function run() {
     // 刚查完内存不多、点出来的重画不下图, 没下完的一刻钟后再补, 补得动就接着补. 另一个小组件正在查的, 也过一刻钟来换上新的
     if (lack && (ask || tap || fewer) || behind(data.updatedAt)) next = { ...next, date: new Date(Math.min(next.date.getTime(), Date.now() + 15 * 60_000)) }
     now.drew(`画好, ${data.tiles.list.length} 件, 缺 ${lack} 张图, 约好 ${next.date.toTimeString().slice(0, 5)} 再来`)
+    drawn()
     await settle()
     // 刚点过的结果过一会儿就去掉, 点开的那面放三分钟, 到时间系统自己换. Scripting 3.2.2 还没有 presentTimeline: 先画现在的, 到时间再来画下一段
     const from = Date.now(), times = [from, ...[said?.until ?? 0, open?.until ?? 0].filter(t => t > from).sort((a, b) => a - b)]

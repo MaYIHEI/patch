@@ -27,7 +27,7 @@ export function AddPage() {
             <Button buttonStyle="plain" action={paste} accessibilityLabel="粘贴"><Image systemName="doc.on.clipboard" font={17} foregroundStyle={ACCENT} frame={{ width: 44, height: 44 }} contentShape="rect" /></Button>
           </HStack>
           <Wide text="查询" act={ask} disabled={!text.trim()} />
-          <Text font={FONT.label} foregroundStyle="secondaryLabel" fixedSize={{ horizontal: false, vertical: true }}>不用登录，大多数快递都能查。查到后点「关注」，会一直在包裹页更新。</Text>
+          <Text font={FONT.label} foregroundStyle="secondaryLabel" fixedSize={{ horizontal: false, vertical: true }}>不用登录，大多数快递都能查。顺丰的要先登录顺丰，不是自己的件再填手机号后四位。查到后点「关注」，会一直在包裹页更新。</Text>
         </VStack>
       </Card>
       <Group title="加取件码" note="从短信、截图和照片里认，都在手机上完成，图片不上传。">

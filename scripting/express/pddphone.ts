@@ -67,8 +67,8 @@ export class PddPhones {
     this.wrong = ''
     // 弹窗出来要一点时间
     for (let i = 0; i < 12; i++) { if (await this.run(js)) return; await sleep(250) }
-    const seen = await this.run(`return [].map.call(document.querySelectorAll('[class*="modal-warp"]'), function(e){ return e.textContent }).join(' / ').slice(0, 150)`), wrong = this.wrong
-    const rows = await this.run(`return document.querySelectorAll('.cell-phone-list-item').length`)          // 里面有家人的称呼, 只记几行
+    const seen = await this.run(`return [].map.call(document.querySelectorAll('[class*="modal-warp"]'), function(e){ return (e.textContent.match(/解绑|解除|绑定|确认|确定|取消|验证码|手机号|知道了|失败|频繁|成功/g) || ['别的字']).join(' ') }).join(' / ').slice(0, 150)`), wrong = this.wrong
+    const rows = await this.run(`return document.querySelectorAll('.cell-phone-list-item').length`)          // 里面有家人的称呼, 只记几行. 弹窗也只记认得的词
     log(`拼多多号码: 没找到要点的地方, 弹窗 ${seen || '没有'}, 找的是 ${js.match(/\["[^\]]*"\]/)?.[0] ?? '输入框'}, 列表 ${rows || 0} 行${wrong && `, 出错 ${wrong}`}`)
     throw new ParcelError('net', '拼多多的页面变了，没找到要点的地方')
   }

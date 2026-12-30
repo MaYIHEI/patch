@@ -1,182 +1,204 @@
-// 全景看板, 默认的那款. 上面四个数, 下面先放最该看的. 点数字换一类, 点一件展开它, 都在桌面上换, 不联网
-import { Capsule, HStack, Image, RoundedRectangle, Spacer, Text, VStack } from "scripting"
-import { PARTS } from "../tiles"
-import type { Tile } from "../tiles"
+// 全景看板, 默认的那款. 上面是有件的几类, 下面按件数换排法: 一件写细, 几件时一件大的带一列小的, 再多就两列. 点上面换一类, 点一件展开它, 都在桌面上换, 不联网
+import { HStack, Image, Rectangle, RoundedRectangle, Spacer, Text, VStack, Widget } from "scripting"
+import type { Done, Tile } from "../tiles"
 import type { View } from "../widgetData"
-import { dayOf } from "../words"
-import { Again, Big, C, Foot, IdCode, Lately, Line, More, Note, Old, OpenL, OpenM, Pic, Road, Row, Steps, Taken, Tap, dots, hoursOf, linkTo, listed, low, opened, pageOf, shop, stayOf, whenOf } from "./parts"
+import { clockOf, dayOf } from "../words"
+import { Again, Big, C, EmptyM, Facts, IdCode, Lately, Line, More, Note, Old, OpenL, OpenM, PART, Pic, Road, Row, Steps, Taken, Tap, days, dots, goods, hoursOf, linkTo, listed, low, opened, pageOf, shop, stayOf, whenOf } from "./parts"
 import type { P } from "./parts"
 
-/** 上面四个数. 点了看那一类, 再点一次回来 */
-function Tabs({ data, view, slot }: P) {
-  const n = PARTS.map((_, k) => data.tiles.list.filter(x => x.part === k).length), first = n.findIndex(Boolean)
-  return <HStack spacing={4}>{PARTS.map((name, k) => {
-    const on = view.part === k, color = !n[k] ? C.dim : on || (view.part === undefined && k === first) ? C.accent : C.label
-    const cell = (
-      <VStack spacing={0} frame={{ maxWidth: "infinity", minHeight: 44, maxHeight: 44 }} background={<RoundedRectangle cornerRadius={13} style="continuous" fill={on ? C.fill : "clear"} />} contentShape="rect">
-        <Text font={21} fontWeight="bold" fontDesign="rounded" foregroundStyle={color}>{String(n[k])}</Text>
-        <Text font={11} fontWeight="medium" foregroundStyle={color === C.label ? C.sub : color}>{name}</Text>
-      </VStack>
-    )
-    return n[k] ? <Tap key={name} slot={slot} to={on ? {} : { part: k }}>{cell}</Tap> : <VStack key={name} spacing={0}>{cell}</VStack>
-  })}</HStack>
-}
-/** 中号的四个数, 一行 */
-function MiniTabs(props: P & { more?: any }) {
-  const { data, view, slot } = props, n = PARTS.map((_, k) => data.tiles.list.filter(x => x.part === k).length), first = n.findIndex(Boolean)
-  return <HStack spacing={0}>
-    {["待取", "派送", "运输", "待发"].map((name, k) => {
-      const on = view.part === k, color = !n[k] ? C.dim : on || (view.part === undefined && k === first) ? C.accent : C.label
-      const cell = (
-        <HStack spacing={3} padding={{ horizontal: 8 }} frame={{ height: 28 }} background={<Capsule fill={on ? C.fill : "clear"} />} contentShape="rect">
-          <Text font={14} fontWeight="bold" fontDesign="rounded" foregroundStyle={color}>{String(n[k])}</Text><Text font={11} fontWeight="medium" foregroundStyle={color === C.label ? C.sub : color}>{name}</Text>
-        </HStack>
-      )
-      return n[k] ? <Tap key={name} slot={slot} to={on ? {} : { part: k }}>{cell}</Tap> : <HStack key={name} spacing={0}>{cell}</HStack>
-    })}
-    <Spacer minLength={0} />{props.more ?? <Again data={data} />}
-  </HStack>
-}
-
-/** 最该看的一件 */
-function Hero(props: { x: Tile; slot: string; size: number; pic: number; lone?: boolean }) {
-  const { x, slot } = props, s = stayOf(x)
-  const top = x.part ? x.place : props.lone ? dots("就这一件", s.text) : dots("先取这件", s.text)
-  return (
-    <Tap slot={slot} to={{ id: x.id }}>
-      <HStack spacing={10} contentShape="rect">
-        <VStack alignment="leading" spacing={1}>
-          <Note text={top} color={!x.part && s.late ? s.color : C.accent} bold />
-          <HStack spacing={5}><Big text={x.head} size={props.size} /><More /></HStack>
-          <Text font={15} fontWeight="semibold" lineLimit={1}>{x.part ? x.name : x.place}</Text>
-          <Note text={x.part ? dots(x.place !== x.company ? x.company : x.tail && `尾号 ${x.tail}`, whenOf(x.t)) : dots(hoursOf(x), x.sms ? "短信" : x.name)} />
-        </VStack>
-        <Spacer minLength={0} />
-        <Pic url={x.pic} size={props.pic} />
+const count = (list: Tile[]) => PART.map((_, k) => list.filter(x => x.part === k).length)
+/** 全部、有件的几类和刷新, 正在看的是强调色. 只有一类时不用写全部, 四类都有时字小一点, 时间才放得下. 往左让出两边的空, 字才和下面的图对齐 */
+export function Top({ data, view, slot, big }: P & { big?: boolean }) {
+  const n = count(data.tiles.list), kinds = n.filter(Boolean).length, high = big ? 32 : 28, many = kinds > 3, gap = many ? 5 : 7, num = !big ? 13 : many ? 15 : 16, word = big && !many ? 13 : 12
+  const item = (name: string, on: boolean, to: View, n?: number) => (
+    <Tap key={name} slot={slot} to={to}>
+      <HStack spacing={word === 13 ? 4 : 3} padding={{ horizontal: gap }} frame={{ height: high }} contentShape="rect">
+        {n ? <Text font={num} fontWeight="bold" fontDesign="rounded" foregroundStyle={on ? C.accent : C.label} fixedSize>{String(n)}</Text> : null}<Text font={word} fontWeight={on && !n ? "bold" : "medium"} foregroundStyle={on ? C.accent : C.sub} fixedSize>{name}</Text>
       </HStack>
     </Tap>
   )
+  return <HStack spacing={0} padding={{ leading: -gap }} frame={{ height: high }}>
+    {kinds > 1 ? item("全部", view.part === undefined, {}) : null}
+    {PART.map((name, k) => n[k] ? item(name, kinds < 2 || view.part === k, view.part === k ? {} : { part: k }, n[k]) : null)}
+    <Spacer minLength={4} /><Again data={data} text={data.said && kinds > (big ? 3 : 2) ? "" : undefined} />
+  </HStack>
 }
-const Cell = (props: { x: Tile; slot: string }) => (
-  <Tap slot={props.slot} to={{ id: props.x.id }}>
-    <HStack spacing={9} frame={{ maxWidth: "infinity", alignment: "leading" }} contentShape="rect">
-      <Pic url={props.x.pic} size={40} />
-      <VStack alignment="leading" spacing={1}><Big text={props.x.head} size={16} /><Note text={stayOf(props.x).late ? dots(stayOf(props.x).text, props.x.place) : props.x.place} size={11} color={stayOf(props.x).late ? stayOf(props.x).color : C.sub} /></VStack>
+
+export const moving = (x: Tile) => x.part === 1 || x.part === 2
+/** 在哪: 驿站, 或者最新到的地方 */
+export const where = (x: Tile) => !x.part ? shop(x.place) : x.place === x.head ? x.company : x.place
+const late = (x: Tile) => !x.part && stayOf(x).late
+/** 待取写放了几天, 在路上写几点有的动静. 地方窄时去掉「放了」 */
+export function When({ x, size, short }: { x: Tile; size: number; short?: boolean }) {
+  const n = days(x.t), text = x.part ? whenOf(x.t) : !short ? stayOf(x).text : n > 0 ? `${n} 天` : n === 0 ? "今天" : ""
+  return text ? <Text font={size} fontWeight={late(x) ? "semibold" : "regular"} foregroundStyle={late(x) ? stayOf(x).color : C.sub} fixedSize>{text}</Text> : null
+}
+export type One = { x: Tile; slot: string; to: View }
+
+/** 图和三行字. 最大的给只有一件时用 */
+const SIZES = { lone: [84, 36, 16, 13], hero: [66, 30, 14, 12], row: [52, 22, 13, 12] }
+export function Face({ x, size }: { x: Tile; size: keyof typeof SIZES }) {
+  const [pic, big, mid, small] = SIZES[size]
+  return (
+    <HStack spacing={13} contentShape="rect">
+      <Pic url={x.pic} size={pic} />
+      <VStack alignment="leading" spacing={1}>
+        <HStack spacing={5}><Big text={x.head} size={big} />{size === "row" ? null : <More />}</HStack>
+        <Text font={mid} fontWeight="semibold" lineLimit={1}>{x.part ? where(x) : x.place}</Text>
+        <HStack spacing={4}><When x={x} size={small} /><Note text={dots(!x.part ? hoursOf(x) : size === "lone" && where(x) !== x.company && x.company, size !== "lone" && goods(x))} size={small} /></HStack>
+        {size === "lone" ? <Note text={goods(x)} size={small} /> : null}
+      </VStack>
+      <Spacer minLength={0} />
+    </HStack>
+  )
+}
+const Lead = ({ x, slot, to, size }: One & { size: keyof typeof SIZES }) => <Tap slot={slot} to={{ ...to, id: x.id }}><Face x={x} size={size} /></Tap>
+/** 中号就一件 */
+const Only = ({ x, slot, to, tight }: One & { tight: boolean }) => (
+  <Tap slot={slot} to={{ ...to, id: x.id }}>
+    <VStack alignment="leading" spacing={0} frame={{ maxHeight: "infinity" }} contentShape="rect">
+      <Spacer minLength={0} />
+      <HStack spacing={13}>
+        <Pic url={x.pic} size={tight ? 54 : 64} />
+        <VStack alignment="leading" spacing={1}>
+          <Big text={x.head} size={tight ? 25 : 29} />
+          <HStack spacing={4}><When x={x} size={13} /><Note text={dots(where(x), !x.part && hoursOf(x, true))} size={13} /></HStack>
+          <Note text={moving(x) ? dots(goods(x), where(x) !== x.company && x.company) : goods(x)} />
+        </VStack>
+        <Spacer minLength={0} />
+      </HStack>
+      <Spacer minLength={2} />
+      {moving(x) ? <Road x={x} bare /> : <VStack alignment="leading" spacing={2}>
+        {x.steps[0] ? <Note text={dots(whenOf(x.steps[0].t), x.steps[0].text)} color={C.label} /> : null}
+        <Note text={dots(x.company !== where(x) && x.company, x.tail && `尾号 ${x.tail}`) || (x.t ? `${dayOf(x.t)} ${clockOf(x.t)} 更新` : "")} />
+      </VStack>}
+      <Spacer minLength={0} />
+    </VStack>
+  </Tap>
+)
+/** 中号两到四件时的一栏: 图旁边写放了几天, 下面是大字 */
+function Focus({ x, slot, to, tight }: One & { tight: boolean }) {
+  const hours = !x.part && hoursOf(x, true)
+  return (
+    <Tap slot={slot} to={{ ...to, id: x.id }}>
+      <VStack alignment="leading" spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "leading" }} contentShape="rect">
+        <Spacer minLength={0} />
+        <HStack spacing={9}><Pic url={x.pic} size={tight ? 40 : 46} /><VStack alignment="leading" spacing={1}><When x={x} size={12} /><Note text={hours || goods(x)} /></VStack><Spacer minLength={0} /></HStack>
+        <Spacer minLength={4} />
+        <Big text={x.head} size={tight ? 23 : 27} /><Note text={dots(where(x), !!hours && goods(x))} />
+        <Spacer minLength={0} />
+      </VStack>
+    </Tap>
+  )
+}
+/** 小的一格: 图、码、几天和哪里. 在路上的大字已经写了地方, 下面写商品 */
+const Tiny = ({ x, slot, to, size }: One & { size: number }) => (
+  <Tap slot={slot} to={{ ...to, id: x.id }}>
+    <HStack spacing={9} frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "leading" }} contentShape="rect">
+      <Pic url={x.pic} size={size} />
+      <VStack alignment="leading" spacing={0}><Big text={x.head.length > 7 && x.mini || x.head} size={size > 40 ? 18 : 16} /><HStack spacing={4}><When x={x} size={size > 40 ? 12 : 11} short /><Note text={x.part && goods(x) || where(x)} size={size > 40 ? 12 : 11} /></HStack></VStack>
       <Spacer minLength={0} />
     </HStack>
   </Tap>
 )
-const Rest = (props: { n: number; slot: string }) => (
-  <Tap slot={props.slot} to={{ part: 0 }}>
-    <HStack spacing={9} frame={{ maxWidth: "infinity", alignment: "leading" }} contentShape="rect">
-      <Text font={15} fontWeight="bold" fontDesign="rounded" frame={{ width: 40, height: 40 }} background={<RoundedRectangle cornerRadius={9.6} style="continuous" fill={C.fill} />}>{`+${props.n}`}</Text>
-      <VStack alignment="leading" spacing={1}><Text font={14} fontWeight="semibold">{`还有 ${props.n} 件`}</Text><Note text="看全部取件码" size={11} /></VStack>
-      <Spacer minLength={0} />
-    </HStack>
-  </Tap>
-)
+/** 件多: 两列. 放不下时最后一格往后翻, 空出一格就写最近签收的 */
+export function Grid(props: { list: Tile[]; left?: number; next?: View; slot: string; to: View; size: number; old?: Done }) {
+  const { list, slot, to, size, old, next, left } = props
+  const slab = (icon: any, text: string, note: string) => <HStack spacing={9} frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "leading" }} contentShape="rect">{icon}<VStack alignment="leading" spacing={0}><Text font={14} fontWeight="semibold" foregroundStyle={C.sub} lineLimit={1}>{text}</Text><Note text={note} size={11} /></VStack><Spacer minLength={0} /></HStack>
+  const cells = list.map(x => <Tiny key={x.id} x={x} slot={slot} to={to} size={size} />)
+  if (next) cells.push(<Tap key="next" slot={slot} to={next}>{slab(
+    <HStack spacing={0} frame={{ width: size, height: size }} background={<RoundedRectangle cornerRadius={size * 0.24} style="continuous" fill={C.fill} />} foregroundStyle={C.accent}>{left ? <Text font={14} fontWeight="bold" fontDesign="rounded">{`+${left}`}</Text> : <Image systemName="arrow.uturn.left" font={13} fontWeight="semibold" />}</HStack>,
+    left ? `还有 ${left} 件` : "看完了", left ? "点一下往后翻" : "点一下回到开头")}</Tap>)
+  else if (cells.length % 2 && old) cells.push(<VStack key="old" spacing={0} opacity={0.6} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>{slab(<Pic url={old.pic} size={size} />, "已签收", dots(!!old.t && dayOf(old.t), old.name))}</VStack>)
+  return <VStack spacing={0} frame={{ maxHeight: "infinity" }}>{Array.from({ length: Math.ceil(cells.length / 2) }, (_, i) => <HStack key={String(i)} spacing={14}>{cells[i * 2]}{cells[i * 2 + 1] ?? <VStack frame={{ maxWidth: "infinity" }} />}</HStack>)}</VStack>
+}
+/** 一面放得下 most 件. 放不下时让出一格翻页, 最后一面往前补满 */
+export function cut(all: Tile[], view: View, most: number): { here: Tile[]; left: number; next?: View } {
+  if (all.length <= most) return { here: all, left: 0 }
+  const page = view.page ?? 0, size = most - 1, start = Math.min(page * size, all.length - size), left = all.length - start - size
+  return { here: all.slice(start, start + size), left, next: left ? { part: view.part, page: page + 1 } : { part: view.part } }
+}
+/** 选中的那一类没件了就回到全部 */
+export const partOf = (list: Tile[], view: View) => view.part !== undefined && list.some(x => x.part === view.part) ? view.part : undefined
 
 export function Large(p: P) {
-  const { data, slot } = p, { list, done } = data.tiles, open = opened(p)
-  const part = p.view.part !== undefined && list.some(x => x.part === p.view.part) ? p.view.part : undefined, view: View = { part, page: p.view.page }
-  const page = (children: any) => <VStack alignment="leading" spacing={0} padding={14} frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" }}>{children}</VStack>
+  const { data, slot } = p, { list, done, relogin } = data.tiles, open = opened(p), part = partOf(list, p.view), view: View = { part, page: p.view.page }
+  const page = (children: any) => <VStack alignment="leading" spacing={0} padding={{ horizontal: 16, top: 11, bottom: 14 }} frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" }}>
+    {list.length ? <Top {...p} view={view} big /> : null}{children}
+    {relogin ? <Note text={`${relogin} 个账号要重新登录`} size={11} color={C.tone("systemOrange")} bold /> : null}
+  </VStack>
   if (open) return <OpenL x={open} slot={slot} back={view} />
-  if (part !== undefined) {
-    const mine = list.filter(x => x.part === part), wide = part > 0 && part < 3 && mine.length < 3, { pages, page: at, here } = pageOf(mine, view, low() ? 4 : 5)
-    const turn = (text: string, to: number, ok: boolean) => ok ? <Tap slot={slot} to={{ part, page: to }}><Text font={13} fontWeight="semibold" foregroundStyle={C.accent} frame={{ height: 30 }} contentShape="rect">{text}</Text></Tap> : <Text font={13} fontWeight="semibold" foregroundStyle={C.dim}>{text}</Text>
-    return page(<>
-      <VStack padding={{ bottom: 10 }}><Tabs {...p} view={view} /></VStack>
-      {wide ? mine.flatMap((x, i) => [i ? <VStack key={`r${i}`} padding={{ vertical: 14 }}><Line /></VStack> : null,
-        <Tap key={x.id} slot={slot} to={{ part, id: x.id }}><VStack alignment="leading" spacing={3} padding={{ top: i ? 0 : 8 }} contentShape="rect"><Road x={x} pic /><HStack spacing={0} padding={{ leading: 52 }}><Note text={dots(x.name, x.place !== x.company && x.company)} /></HStack></VStack></Tap>])
-        : listed(here.map(x => <Row key={x.id} x={x} slot={slot} view={{ part, page: at }} />))}
-      {wide && mine.length === 1 && mine[0].steps.length ? <VStack spacing={12} padding={{ top: 16 }}><Line /><Steps x={mine[0]} n={3} /></VStack> : null}
-      <Spacer minLength={2} />
-      {pages > 1 ? <HStack>{turn("上一页", at - 1, at > 0)}<Spacer /><Note text={`${at + 1} / ${pages}`} bold /><Spacer />{turn("下一页", at + 1, at < pages - 1)}</HStack> : <Foot data={data} />}
-    </>)
-  }
   if (!list.length) return page(<>
-    <Tabs {...p} view={{}} />
-    <Spacer minLength={4} />
-    <Text font={24} fontWeight="bold">没有在等的快递</Text><Text font={13} foregroundStyle={C.sub}>新下单的会自动出现</Text>
-    <Spacer minLength={4} />
-    {done.length ? <Old done={done} /> : null}
-    <Spacer minLength={4} /><Foot data={data} />
+    <HStack><Text font={22} fontWeight="bold">没有在等的快递</Text><Spacer minLength={4} /><Again data={data} /></HStack>
+    <Note text={dots("新下单的会自动出现", data.tiles.month > 0 && `本月收了 ${data.tiles.month} 件`)} size={13} />
+    <Spacer minLength={8} />{done.length ? <Old done={done} n={low() ? 4 : 5} /> : <HStack><Spacer /><Image systemName="shippingbox" font={64} fontWeight="light" foregroundStyle={C.dim} /><Spacer /></HStack>}<Spacer minLength={0} />
   </>)
-  // 默认这面: 主角、别的取件码、最近有动静的在路上的
-  const hero = list[0], wait = list.filter(x => !x.part && x !== hero), move = list.filter(x => x.part && x.part < 3 && x !== hero), lone = list.length === 1
-  const roads = move.slice(0, wait.length ? 1 : 2), later = !hero.part || roads.length ? [] : list.filter(x => x !== hero).slice(0, 2)
+  const mine = part === undefined ? list : list.filter(x => x.part === part)
+  const { here, left, next } = cut(mine, view, 9), [hero, ...rest] = here, n = here.length
+  const button = hero.part ? null : <VStack spacing={0} padding={{ top: 6 }}>{hero.sms && hero.code ? <Taken code={hero.code} /> : <IdCode tall />}</VStack>
+  if (n === 1) return page(<>
+    <Spacer minLength={4} /><Lead x={hero} slot={slot} to={view} size="lone" /><Spacer minLength={4} />
+    {moving(hero) ? <><Road x={hero} bare /><Spacer minLength={4} /></> : null}
+    <Line /><Spacer minLength={4} />{hero.steps.length ? <Steps x={hero} n={3} /> : <Facts x={hero} />}<Spacer minLength={4} />
+    {hero.part === 3 && !hero.steps.length ? <Lately done={done} n={2} /> : null}{button}
+  </>)
+  // 两件: 上下各一半, 都写细
+  if (n === 2) return page(<>
+    {here.flatMap((x, i) => [i ? <Line key="line" /> : null, <VStack key={x.id} alignment="leading" spacing={9} frame={{ maxHeight: "infinity" }}><Lead x={x} slot={slot} to={view} size="hero" />{moving(x) ? <Road x={x} bare /> : x.steps.length ? <Steps x={x} n={low() ? 1 : 2} /> : null}</VStack>])}
+    {button}
+  </>)
+  // 三件起: 最该看的一件写大, 别的先占一行, 放不下了再两列. 留一条路线
+  const way = moving(hero), roads = next ? [] : rest.filter(moving).slice(0, n === 3 ? 2 : way ? +(n < 6) : +(n < 9)), cells = rest.filter(x => !roads.includes(x)), rows = n === 3
   return page(<>
-    <Tabs {...p} view={{}} />
-    <Spacer minLength={4} />
-    <Hero x={hero} slot={slot} size={lone || !wait.length ? 40 : 38} pic={74} lone={lone} />
-    <Spacer minLength={4} />
-    {wait.length ? <HStack spacing={10}><Cell x={wait[0]} slot={slot} />{wait.length > 2 ? <Rest n={wait.length - 1} slot={slot} /> : wait[1] ? <Cell x={wait[1]} slot={slot} /> : null}</HStack> : null}
-    {!wait.length && !hero.part && roads.length < 2 ? hero.sms && hero.code ? <Taken code={hero.code} /> : <IdCode tall /> : null}
-    {hero.part && hero.part < 3 ? <Road x={hero} bare /> : null}
-    {roads.flatMap((x, i) => [<Spacer key={`s${i}`} minLength={4} />, <Line key={`l${i}`} />, <Spacer key={`t${i}`} minLength={4} />, <Tap key={x.id} slot={slot} to={{ id: x.id }}><VStack contentShape="rect"><Road x={x} pic /></VStack></Tap>])}
-    {!roads.length && hero.steps.length && !wait.length ? <VStack spacing={10} padding={{ top: 12 }}><Line /><Steps x={hero} n={later.length ? 2 : 3} /></VStack> : null}
-    {later.map(x => <Row key={x.id} x={x} slot={slot} view={{}} />)}
-    {lone && !hero.steps.length ? <><Spacer minLength={4} /><Lately done={done} n={hero.part === 3 ? 3 : 2} /></> : null}
-    <Spacer minLength={4} /><Foot data={data} />
+    <Spacer minLength={4} /><Lead x={hero} slot={slot} to={view} size="hero" />
+    {way && n < 7 ? <VStack spacing={0} padding={{ top: 9 }}><Road x={hero} bare /></VStack> : null}
+    <Spacer minLength={6} /><Line />
+    {rows ? cells.flatMap((x, i) => [i ? <Line key={`r${i}`} left={65} /> : null, <VStack key={x.id} spacing={0} frame={{ maxHeight: "infinity" }}><Lead x={x} slot={slot} to={view} size="row" /></VStack>])
+      : <Grid list={cells} left={left} next={next} slot={slot} to={view} size={low() ? 34 : cells.length < 5 ? 44 : 38} old={part === undefined ? done[0] : undefined} />}
+    {roads.flatMap((x, i) => [i || cells.length ? <Line key={`l${i}`} /> : null, <Tap key={x.id} slot={slot} to={{ ...view, id: x.id }}><VStack spacing={0} frame={n < 5 ? { maxHeight: "infinity" } : { height: 54 }} contentShape="rect"><Road x={x} pic /></VStack></Tap>])}
+    {n === 3 || (cells.length < 5 && !low()) ? button : null}
   </>)
 }
 
 export function Medium(p: P) {
-  const { data, slot } = p, { list, done } = data.tiles, open = opened(p)
-  const part = p.view.part !== undefined && list.some(x => x.part === p.view.part) ? p.view.part : undefined, view: View = { part, page: p.view.page }
-  const page = (children: any) => <VStack alignment="leading" spacing={0} padding={13} frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" }}>{children}</VStack>
+  const { data, slot } = p, { list, done } = data.tiles, open = opened(p), part = partOf(list, p.view), view: View = { part, page: p.view.page }, tight = !C.inApp && (Widget.displaySize?.height ?? 158) < 156
   if (open) return <OpenM x={open} slot={slot} back={view} />
-  if (part !== undefined) {
-    const mine = list.filter(x => x.part === part), { pages, page: at, here } = pageOf(mine, view, 2)
-    const turn = pages > 1 ? <Tap slot={slot} to={{ part, page: (at + 1) % pages }}><HStack spacing={3} frame={{ height: 28 }} contentShape="rect"><Note text={`${at + 1}/${pages}`} bold /><More /></HStack></Tap> : undefined
-    const road = part > 0 && part < 3 && here.length === 1
-    return page(<>
-      <MiniTabs {...p} view={view} more={turn} /><Spacer minLength={0} />
-      {road ? <Tap slot={slot} to={{ part, page: at, id: here[0].id }}><VStack alignment="leading" spacing={5} contentShape="rect"><Road x={here[0]} pic /><Note text={dots(here[0].name, here[0].place !== here[0].company && here[0].company)} /></VStack></Tap> : listed(here.map(x => <Row key={x.id} x={x} slot={slot} view={{ part, page: at }} size={44} />))}
-      <Spacer minLength={0} />
-    </>)
-  }
-  if (!list.length) return page(<>
-    <MiniTabs {...p} view={{}} /><Spacer minLength={2} />
-    <Text font={20} fontWeight="bold">没有在等的快递</Text>
-    <Spacer minLength={2} />
-    {done[0] ? <HStack spacing={9}><Pic url={done[0].pic} size={36} /><VStack alignment="leading" spacing={1}><Text font={13} fontWeight="medium" lineLimit={1}>{done[0].name}</Text><Note text={dots(!!done[0].t && `${dayOf(done[0].t)}签收`, done[0].place)} /></VStack><Spacer minLength={0} /></HStack> : <Note text="新下单的会自动出现" />}
-  </>)
-  const hero = list[0], wait = list.filter(x => !x.part && x !== hero), next = list.find(x => x.part && x !== hero), s = stayOf(hero)
-  const mini = (x: Tile, extra?: string) => <Tap key={x.id} slot={slot} to={{ id: x.id }}><HStack spacing={7} frame={{ maxWidth: "infinity", alignment: "leading" }} contentShape="rect"><Pic url={x.pic} size={24} /><Big text={x.head} size={14} />{extra ? <Note text={extra} /> : null}<Spacer minLength={0} /></HStack></Tap>
-  return page(<>
-    <MiniTabs {...p} view={{}} /><Spacer minLength={0} />
-    <Tap slot={slot} to={{ id: hero.id }}>
-      <HStack spacing={10} contentShape="rect">
-        <VStack alignment="leading" spacing={1}>
-          <HStack spacing={5}><Big text={hero.head} size={29} /><More /></HStack>
-          <HStack spacing={4}>{!hero.part && s.late ? <Note text={s.text} color={s.color} bold /> : null}<Note text={hero.part ? dots(hero.place, whenOf(hero.t)) : dots(shop(hero.place), hoursOf(hero), !s.late && s.text)} /></HStack>
-        </VStack>
-        <Spacer minLength={0} /><Pic url={hero.pic} size={50} />
-      </HStack>
-    </Tap>
-    <Spacer minLength={0} /><Line /><Spacer minLength={0} />
-    {wait.length ? <HStack spacing={8}>{mini(wait[0])}{wait.length > 2 ? <Tap slot={slot} to={{ part: 0 }}><HStack spacing={4} frame={{ maxWidth: "infinity", alignment: "leading" }} contentShape="rect"><Text font={13} fontWeight="semibold" foregroundStyle={C.accent}>{`还有 ${wait.length - 1} 件`}</Text><Spacer minLength={0} /></HStack></Tap> : wait[1] ? mini(wait[1]) : null}</HStack>
-      : next ? mini(next, next.name) : hero.part && hero.part < 3 ? <Road x={hero} bare /> : <Note text={dots(hero.name, hero.company)} />}
-  </>)
+  if (!list.length) return <EmptyM data={data} />
+  const { here, left, next } = cut(part === undefined ? list : list.filter(x => x.part === part), view, 6), [hero, ...rest] = here
+  return (
+    <VStack alignment="leading" spacing={0} padding={{ horizontal: 16, top: tight ? 7 : 9, bottom: tight ? 10 : 12 }} frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" }}>
+      <Top {...p} view={view} />
+      {here.length > 4 ? <Grid list={here} left={left} next={next} slot={slot} to={view} size={tight ? 30 : 34} old={part === undefined ? done[0] : undefined} />
+        : !rest.length ? <Only x={hero} slot={slot} to={view} tight={tight} />
+        : <HStack spacing={14} frame={{ maxHeight: "infinity" }}>
+          <Focus x={hero} slot={slot} to={view} tight={tight} />
+          <Rectangle fill={C.line} frame={{ width: 0.5 }} padding={{ vertical: 8 }} />
+          {rest.length === 1 ? <Focus x={rest[0]} slot={slot} to={view} tight={tight} /> : <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>{rest.map(x => <Tiny key={x.id} x={x} slot={slot} to={view} size={rest.length === 2 ? tight ? 32 : 36 : tight ? 28 : 32} />)}</VStack>}
+        </HStack>}
+    </VStack>
+  )
 }
 
 export function Small({ data, view, slot }: P) {
-  const { list, done } = data.tiles, k = list.length ? (view.n ?? 0) % list.length : 0, x = list[k]
-  const page = (children: any, url?: string) => <VStack alignment="leading" spacing={0} padding={14} frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" }} widgetURL={url ?? linkTo()}>{children}</VStack>
-  if (!x) return page(<><Image systemName="checkmark.circle.fill" font={30} foregroundStyle={C.tone("systemGreen")} /><Spacer minLength={0} /><Text font={18} fontWeight="bold">都收完了</Text><Note text={done[0]?.t ? `${dayOf(done[0].t)}收了最近一件` : "没有在等的快递"} /></>)
-  const s = stayOf(x), n = list.filter(y => y.part === x.part).length
+  const { list, done, relogin } = data.tiles, k = list.length ? (view.n ?? 0) % list.length : 0, x = list[k], tight = !C.inApp && (Widget.displaySize?.height ?? 158) < 156
+  const page = (children: any, url?: string) => <VStack alignment="leading" spacing={0} padding={tight ? 12 : 13} frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" }} widgetURL={url ?? linkTo()}>{children}</VStack>
+  // 账号要重新登录、还没登录的, 不能说都收完了
+  const [icon, tint, title, more] = relogin ? ["exclamationmark.circle.fill", C.tone("systemOrange"), "要重新登录", `${relogin} 个账号，点开登录`] : done[0]?.t ? ["checkmark.circle.fill", C.tone("systemGreen"), "都收完了", `${dayOf(done[0].t)}收了最近一件`] : ["shippingbox", C.dim, "还没有快递", data.parcelsAt ? "新下单的会自动出现" : "登录后会自动出现"]
+  if (!x) return page(<><Image systemName={icon} font={30} foregroundStyle={tint} /><Spacer minLength={0} /><Text font={18} fontWeight="bold">{title}</Text><Note text={more} /></>)
+  const lone = list.length === 1, after = [k + 1, k + 2].slice(0, list.length - 1)
   return page(<>
-    <HStack alignment="top" spacing={4}>
-      <Text font={24} fontWeight="bold" fontDesign="rounded" foregroundStyle={C.accent}>{String(n)}</Text><Text font={12} fontWeight="semibold" foregroundStyle={C.sub} padding={{ top: 9 }}>{PARTS[x.part]}</Text>
-      <Spacer minLength={0} /><Pic url={x.pic} size={36} />
+    <HStack spacing={8}>
+      <Pic url={x.pic} size={lone ? tight ? 42 : 50 : tight ? 32 : 36} />
+      <VStack alignment="leading" spacing={1}>
+        <HStack spacing={2}><When x={x} size={12} short={tight && !lone} /><Spacer minLength={0} />{lone ? null : <Text font={11} foregroundStyle={C.sub} lineLimit={1} minScaleFactor={0.7}>{`共 ${list.length} 件`}</Text>}</HStack>
+        <Note text={lone ? hoursOf(x, true) || x.company : where(x)} size={lone ? 12 : 11} />
+      </VStack>
     </HStack>
-    <Spacer minLength={0} />
-    <Big text={x.head} size={28} />
-    <Note text={x.part ? x.place === x.head ? x.name : x.place : x.place} />
-    <HStack spacing={4} frame={{ height: 28 }}>
-      <Note text={x.part ? whenOf(x.t) : s.text} color={x.part ? C.sub : s.color} bold /><Spacer minLength={0} />
-      {list.length > 1 ? <Tap slot={slot} to={{ n: k + 1 }}><HStack spacing={3} padding={{ horizontal: 9 }} frame={{ height: 28 }} background={<Capsule fill={C.fill} />} contentShape="rect"><Text font={12} fontWeight="semibold" fontDesign="rounded" fixedSize>{`${k + 1}/${list.length}`}</Text><Image systemName="chevron.right" font={10} fontWeight="semibold" /></HStack></Tap> : null}
-    </HStack>
+    <Spacer minLength={2} />
+    <Big text={x.head} size={lone ? 28 : 23} />
+    {lone ? <><Note text={where(x)} /><Note text={goods(x)} /></> : null}
+    {lone ? null : <><Spacer minLength={2} /><Line /><Spacer minLength={2} /></>}
+    {/* 接着的两件, 点了换到上面 */}
+    {after.map(i => { const y = list[i % list.length]; return <Tap key={y.id} slot={slot} to={{ n: i % list.length }}><HStack spacing={7} frame={{ height: tight ? 23 : 26 }} contentShape="rect"><Pic url={y.pic} size={20} /><Big text={y.mini ?? y.head} size={14} /><Spacer minLength={0} /><When x={y} size={11} short /></HStack></Tap> })}
   </>, linkTo({ x: x.id }))
 }

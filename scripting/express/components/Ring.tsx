@@ -78,9 +78,9 @@ export function Ring(props: { all: Account[]; avatar: Avatar; mood: Mood; wait: 
   const now = useRef(props.all), [draw] = useState(() => painter(now)), s = useSunk(props.sink), off = props.paused || at(s, props.sink.base, props.sink.edge).ring <= 0
   now.current = props.all
   return (
-    <Hero sink={props.sink} face={<Face avatar={props.avatar} size={FACE} mood={props.mood} live={!off} />}>
+    <Hero sink={props.sink} face={<Face avatar={props.avatar} size={FACE} mood={props.mood} live={!off} />}
+      front={props.wait ? <Text font={15} fontWeight="bold" foregroundStyle="white" padding={{ horizontal: 7 }} frame={{ minWidth: 26, height: 26 }} background={<Capsule fill="systemRed" />} offset={{ x: 38, y: -38 }}>{String(props.wait)}</Text> : undefined}>
       <TimelineCanvas opaque={false} paused={off} draw={draw} frame={{ width: RING, height: RING }} />
-      {props.wait ? <Text font={15} fontWeight="bold" foregroundStyle="white" padding={{ horizontal: 7 }} frame={{ minWidth: 26, height: 26 }} background={<Capsule fill="systemRed" />} offset={{ x: 38, y: -38 }}>{String(props.wait)}</Text> : null}
     </Hero>
   )
 }

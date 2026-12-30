@@ -2,14 +2,14 @@
 import { Button, Circle, HStack, Image, Menu, RoundedRectangle, ScrollView, Spacer, Text, VStack, useState } from 'scripting'
 import { FONT, GAP } from '../design'
 import { hideOnLock, onLock, showOnLock } from '../live_activity'
-import { changed } from '../feed'
-import { ACCENT, Card, Rows, Rule, Soft, Stack, Title } from '../kit'
+import { changed, useFeed } from '../feed'
+import { ACCENT, Card, Cells, Rows, Rule, Soft, Stack, Title, useCells } from '../kit'
 import { byStation, stage, stay, timeMs } from '../parcels'
 import type { Item } from '../parcels'
 import { seenTrace } from '../shops'
 import { stationOf } from '../stations'
 import { whereOf } from '../tiles'
-import { dayOf, guessOf, momentOf, openNow } from '../words'
+import { dayOf, guessOf, momentOf, noHotline, openNow } from '../words'
 import { Picture, Progress, copy, idOf, more, nameOf, showCodes, take } from './Looks'
 import { callUp, goTo } from './go'
 import { unlock } from './Unlock'
@@ -41,7 +41,9 @@ function Pickup(props: { x: Item; act: Act; station: string }) {
   )
 }
 
+// 驿站资料、锁屏、快递员和物流不在件里, 要自己听更新, 不然件没变就不重画
 function Station(props: { s: ReturnType<typeof byStation>[number]; act: Act }) {
+  useFeed()
   const { s, act } = props, info = stationOf(s.id ?? s.name), coded = s.items.filter(x => x.code), boxes = s.items.filter(x => x.box), locked = onLock() === s.name
   const late = s.items.map(stay).filter(v => v !== null).sort((a, b) => b.days - a.days)[0], shop = openNow(info.hours || s.hours) ?? (boxes.length ? { text: '24 小时', shut: false } : null)
   const share = [s.name, info.address, ...coded.map(x => `取件码 ${x.code}`)].filter(Boolean).join('\n')
@@ -88,6 +90,7 @@ function Station(props: { s: ReturnType<typeof byStation>[number]; act: Act }) {
 
 /** 今天送的 */
 function Now(props: { x: Item; act: Act }) {
+  useFeed()
   const { x, act } = props, t = seenTrace(x), at = whereOf(x), guess = guessOf(x.eta), man = t?.courier || t?.tel
   return (
     <Card also={more(x)}>
@@ -104,7 +107,7 @@ function Now(props: { x: Item; act: Act }) {
               <Picture item={x} size={60} />
             </HStack>
             <Progress item={x} />
-            {man ? null : x.last ? <Text font={FONT.label} foregroundStyle="secondaryLabel" lineLimit={2} multilineTextAlignment="leading">{x.last}</Text> : null}
+            {man ? null : x.last ? <Text font={FONT.label} foregroundStyle="secondaryLabel" lineLimit={2} multilineTextAlignment="leading">{noHotline(x.last)}</Text> : null}
           </VStack>
         </Button>
         {man ? <Rule /> : null}
@@ -120,8 +123,9 @@ function Now(props: { x: Item; act: Act }) {
 
 /** 没有要取的, 第一件当主角. 样子和派送中那张一样, 时间更大, 多两条最新物流 */
 function Star(props: { x: Item; act: Act }) {
+  useFeed()
   const { x, act } = props, [copied, setCopied] = useState(false), t = seenTrace(x), at = whereOf(x), guess = t?.guess || guessOf(x.eta)
-  const steps = t?.steps.length ? t.steps.slice(0, 2) : x.last ? [{ time: x.time ?? '', text: x.last }] : []
+  const all = x.steps?.length ? x.steps : t?.steps ?? [], steps = all.length ? all.slice(0, 2) : x.last ? [{ time: x.time ?? '', text: x.last }] : []
   return (
     <Card inner={18} also={more(x)}>
       <VStack alignment="leading" spacing={16}>
@@ -145,7 +149,7 @@ function Star(props: { x: Item; act: Act }) {
           {steps.map((s, i) => (
             <HStack key={String(i)} spacing={10} alignment="top">
               <Circle fill={i ? 'tertiaryLabel' : ACCENT} frame={{ width: 8, height: 8 }} padding={{ top: 6 }} />
-              <VStack alignment="leading" spacing={1}><Text font={FONT.text} foregroundStyle={i ? 'secondaryLabel' : 'label'} lineLimit={2}>{s.text}</Text>{s.time ? <Text font={FONT.note} foregroundStyle="secondaryLabel">{momentOf(s.time)}</Text> : null}</VStack>
+              <VStack alignment="leading" spacing={1}><Text font={FONT.text} foregroundStyle={i ? 'secondaryLabel' : 'label'} lineLimit={2}>{noHotline(s.text)}</Text>{s.time ? <Text font={FONT.note} foregroundStyle="secondaryLabel">{momentOf(s.time)}</Text> : null}</VStack>
             </HStack>
           ))}
         </VStack> : null}
@@ -170,7 +174,7 @@ export function Way(props: { x: Item; open: (x: Item) => void }) {
           <VStack alignment="leading" spacing={2} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
             <Text font={FONT.big} fontWeight="bold" fontDesign="rounded" lineLimit={1} minScaleFactor={0.7}>{at.head}</Text>
             <Text font={FONT.text} lineLimit={1}>{nameOf(x)}</Text>
-            <Text font={FONT.label} foregroundStyle="secondaryLabel" lineLimit={2} multilineTextAlignment="leading">{x.last || [x.company, x.no && `尾号 ${x.no.slice(-4)}`].filter(Boolean).join(' · ')}</Text>
+            <Text font={FONT.label} foregroundStyle="secondaryLabel" lineLimit={2} multilineTextAlignment="leading">{(x.last && noHotline(x.last)) || [x.company, x.no && `尾号 ${x.no.slice(-4)}`].filter(Boolean).join(' · ')}</Text>
             {guess ? <Text font={FONT.note} foregroundStyle="secondaryLabel">{guess}</Text> : null}
           </VStack>
         </HStack>
@@ -193,11 +197,11 @@ export function Line(props: { x: Item; open: (x: Item) => void }) {
   )
 }
 
-/** 四个数, 点了滚到那一段 */
+/** 每一段几件, 点了滚过去 */
 export function Counts(props: { items: Item[]; go: (id: string) => void }) {
-  const { wait, now, rest, done } = sortOut(props.items), all: [string, number, string][] = [['待取', wait.length, 'wait'], ['派送中', now.length, 'now'], ['在路上', rest.length, 'rest'], ['已签收', done.length, 'done']]
-  return <HStack spacing={8}>{all.map(([name, n, id]) => (
-    <Button key={`n-${id}`} buttonStyle="plain" disabled={!n} action={() => { HapticFeedback.selection(); props.go(id) }}>
+  const { wait, now, rest, unsent, done } = sortOut(props.items), all: [string, number, string][] = [['待取', wait.length, 'wait'], ['派送中', now.length, 'now'], ['在路上', rest.length, 'rest'], ['待发货', unsent.length, 'unsent'], ['已签收', done.length, 'done']]
+  return <HStack spacing={7}>{all.map(([name, n, id]) => (
+    <Button buttonStyle="plain" disabled={!n} action={() => { HapticFeedback.selection(); props.go(id) }}>
       <VStack spacing={0} padding={{ vertical: 9 }} frame={{ maxWidth: 'infinity' }} background={<RoundedRectangle cornerRadius={18} style="continuous" fill="secondarySystemGroupedBackground" />} contentShape="rect">
         <Text font={24} fontWeight="bold" fontDesign="rounded" foregroundStyle={!n ? 'tertiaryLabel' : id === 'wait' ? ACCENT : 'label'} contentTransition="numericText">{String(n)}</Text><Text font={FONT.note} foregroundStyle="secondaryLabel">{name}</Text>
       </VStack>
@@ -205,42 +209,47 @@ export function Counts(props: { items: Item[]; go: (id: string) => void }) {
   ))}</HStack>
 }
 /** 已签收: 看图和日期就够, 一排方块左右划. 全部在另一页 */
-const Done = (props: { items: Item[]; act: Act }) => (
-  <VStack alignment="leading" spacing={12}>
+function Done(props: { items: Item[]; act: Act }) {
+  const { cells } = useCells()
+  return <VStack alignment="leading" spacing={12}>
     <Button buttonStyle="plain" action={props.act.all}>
       <HStack spacing={4} padding={{ horizontal: 4, top: 10 }} contentShape="rect"><Text font={FONT.big} fontWeight="bold">已签收</Text><Spacer /><Text font={FONT.text} foregroundStyle="secondaryLabel">{`全部 ${props.items.length} 件`}</Text><Image systemName="chevron.right" font={12} fontWeight="semibold" foregroundStyle="tertiaryLabel" /></HStack>
     </Button>
     <ScrollView axes="horizontal" scrollIndicator="hidden" scrollClipDisabled scrollTargetBehavior="viewAligned">
       <HStack spacing={12} alignment="top" scrollTargetLayout>
-        {props.items.slice(0, 10).map(x => (
-          <Button key={idOf(x)} buttonStyle="plain" action={() => props.act.open(x)} contextMenu={more(x).contextMenu}>
+        {cells(props.items.slice(0, 10).map(x => ({ key: idOf(x), view: (
+          <Button buttonStyle="plain" action={() => props.act.open(x)} contextMenu={more(x).contextMenu}>
             <VStack alignment="leading" spacing={2} frame={{ width: 92 }} contentShape="rect">
               <Picture item={x} size={92} />
               <Text font={FONT.label} fontWeight="medium" lineLimit={1} padding={{ top: 5 }}>{nameOf(x)}</Text><Text font={FONT.note} foregroundStyle="secondaryLabel">{x.picked ? `${whenOf(x)}取走` : whenOf(x)}</Text>
             </VStack>
           </Button>
-        ))}
+        ) })))}
       </HStack>
     </ScrollView>
   </VStack>
-)
+}
+
+/** 驿站改了名字要重新分组. 只有这一段听更新, 不然每次更新在路上的也全都重画 */
+function Stations(props: { wait: Item[]; act: Act }) {
+  useFeed()
+  return <Cells parts={byStation(props.wait).map(s => ({ key: s.name, view: <Station s={s} act={props.act} /> }))} />
+}
 
 export function Board(props: { items: Item[]; act: Act }) {
   const { act } = props, { wait, done, now, rest, unsent } = sortOut(props.items), star = !wait.length && !now.length ? rest[0] : undefined, way = star ? rest.slice(1) : rest
-  return (
-    <VStack alignment="leading" spacing={GAP}>
-      {wait.length ? <VStack key="wait" spacing={GAP}>{byStation(wait).map(s => <Station key={s.name} s={s} act={act} />)}</VStack> : null}
-      {now.length ? <VStack key="now" spacing={GAP}>{now.map(x => <Now key={idOf(x)} x={x} act={act} />)}</VStack> : null}
-      {rest.length ? <VStack key="rest" spacing={GAP}>
-        <Title text="在路上" more={`${rest.length} 件`} />
-        {star ? <Star key={`star-${idOf(star)}`} x={star} act={act} /> : null}
-        {way.length ? <Rows left={14} slide={way.map(more)}>{way.map(x => <Way key={idOf(x)} x={x} open={act.open} />)}</Rows> : null}
-      </VStack> : null}
-      {unsent.length ? <VStack key="unsent" spacing={GAP}>
-        <Title text="待发货" more={`${unsent.length} 件`} />
-        <Rows left={74} slide={unsent.map(more)}>{unsent.map(x => <Line key={idOf(x)} x={x} open={act.open} />)}</Rows>
-      </VStack> : null}
-      {done.length ? <VStack key="done"><Done items={done} act={act} /></VStack> : null}
-    </VStack>
-  )
+  return <Cells parts={[
+    wait.length && { key: 'wait', view: <Stations wait={wait} act={act} /> },
+    now.length && { key: 'now', view: <Cells parts={now.map(x => ({ key: idOf(x), view: <Now x={x} act={act} /> }))} /> },
+    rest.length && { key: 'rest', view: <Cells parts={[
+      { key: 'title', view: <Title text="在路上" more={`${rest.length} 件`} /> },
+      star && { key: `star-${idOf(star)}`, view: <Star x={star} act={act} /> },
+      way.length && { key: 'way', view: <Rows left={14} slide={way.map(more)}>{way.map(x => <Way key={idOf(x)} x={x} open={act.open} />)}</Rows> },
+    ]} /> },
+    unsent.length && { key: 'unsent', view: <Cells parts={[
+      { key: 'title', view: <Title text="待发货" more={`${unsent.length} 件`} /> },
+      { key: 'rows', view: <Rows left={74} slide={unsent.map(more)}>{unsent.map(x => <Line key={idOf(x)} x={x} open={act.open} />)}</Rows> },
+    ]} /> },
+    done.length && { key: 'done', view: <Done items={done} act={act} /> },
+  ]} />
 }

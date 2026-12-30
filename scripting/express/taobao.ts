@@ -102,7 +102,7 @@ async function http(jar: Jar, url: string, init: { form?: string; referer: strin
   return ''
 }
 
-const md5 = (s: string) => Crypto.md5(Data.fromRawString(s, 'utf-8')!).toHexString()
+export const md5 = (s: string) => Crypto.md5(Data.fromRawString(s, 'utf-8')!).toHexString()
 const encode = (o: Record<string, string>) => Object.entries(o).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')
 export const str = (o: any, ...keys: string[]): string => {
   for (const k of keys) {
@@ -408,6 +408,8 @@ async function askGoods(onEach: () => void) {
     } catch (e) {
       goodsError = (e as Error).message
       if (e instanceof ParcelError && e.kind !== 'net') throw e
+      // 淘宝自己说不行的过两小时再问, 没连上网的下次就问
+      if (e instanceof ParcelError) AppStorage.set(GOODS_KEY, { ...goodsBook(), [x.no]: { ...goodsBook()[x.no], t: Date.now() - GOODS_RETRY + 2 * 3600_000 } })
       continue
     }
     const list = (Array.isArray(r.result) ? r.result : []).filter((p: any) => str(p, 'mailNo').toUpperCase() === x.no.toUpperCase()).flatMap((p: any) => Array.isArray(p.packageItems) ? p.packageItems : [])
@@ -426,6 +428,7 @@ export function report(): string {
     `商品: 问过 ${goods.length} 件, 有名字 ${goods.filter(g => g.title).length}, 有图 ${goods.filter(g => g.pic).length}`,
     `图片域名: ${[...new Set(goods.map(g => g.host).filter(Boolean))].join(' | ') || '没有'}`,
     goodsError && `商品出错: ${goodsError}`,
+    `在路上的物流字段: ${AppStorage.get<string[]>(NAMES_KEY)?.sort().join(' ') || '还没查过'}`,
   ].filter(Boolean).join('\n')
 }
 
@@ -433,9 +436,11 @@ export function report(): string {
 /** tel 是文字里派件员的电话, pics 是送达照片 */
 export type Step = { time: string; text: string; status: string; province: string; city: string; tel?: string; pics?: string[] }
 export type Point = { latitude: number; longitude: number }
-/** 平台自己给的路线: 走过的、还没走的、现在的位置. 只在内存里, 里面可能有收货地址 */
-export type Track = { path: Point[]; ahead: Point[]; here: Point; live: boolean; distance?: string; note?: string }
-export type Trace = { company: string; phone?: string; group: Parcel['group']; status: string; steps: Step[]; track?: Track; post?: string } & More        // post 是菜鸟列表里写的派件员电话
+/** 平台自己给的路线: 走过的、还没走的、现在的位置. 只在内存里, 里面可能有收货地址. 有 sketch 的不是平台给的, 是 roads.ts 按城市查的示意路线 */
+export type Track = { path: Point[]; ahead: Point[]; here: Point; live: boolean; distance?: string; note?: string; sketch?: { roads: Point[][]; cities: (Point & { name: string })[] } }
+/** 顺丰的单号为什么没给物流: 不是自己名下的要手机号后四位、填的没对上、查得太多、没登录 */
+export type Lock = 'need' | 'wrong' | 'busy' | 'login'
+export type Trace = { company: string; phone?: string; group: Parcel['group']; status: string; steps: Step[]; track?: Track; post?: string; lock?: Lock } & More        // post 是菜鸟列表里写的派件员电话
 /** 平台另外给的: 预计送达、签收码、快递员、他手上还剩几件. 只在内存里 */
 export type More = { eta?: string; guess?: string; sign?: string; signPic?: string; courier?: string; tel?: string; left?: number; seenAt?: string; face?: string; stars?: number; spot?: SpotInfo; packages?: Pack[] }
 /** 取件点另外写着的: 取件时间、说明、电话、地址 */
@@ -479,6 +484,14 @@ export function noEta(who: string, o: any): void {
   if (old[who] !== now) AppStorage.set(ETA_KEY, { ...old, [who]: now })
 }
 export const etaReport = () => Object.entries(AppStorage.get<Record<string, string>>(ETA_KEY) ?? {}).map(([who, w]) => `没写预计送达的 ${who}: ${w}`).join('\n')
+/** 排查用: 在路上的件, 菜鸟返回里都有哪些字段. 只有名字, 用来看给没给路线和坐标 */
+const NAMES_KEY = 'express.names'
+export function keepNames(o: any, key = NAMES_KEY): void {
+  const all = new Set(AppStorage.get<string[]>(key) ?? []), had = all.size
+  const walk = (v: any) => { for (const [k, x] of v && typeof v === 'object' ? Object.entries(v) : []) { if (!Array.isArray(v) && /^[A-Za-z_]\w*$/.test(k)) all.add(k.replace(/\d{4,}/g, '#')); walk(x) } }
+  walk(o)
+  if (all.size > had) AppStorage.set(key, [...all])
+}
 const traces = new Map<string, { t: number; data: Trace }>()
 export const cleanNo = (s: string) => s.replace(/\s/g, '').toUpperCase()
 export const isNo = (s: string) => /^[A-Z0-9-]{8,30}$/.test(cleanNo(s))
@@ -514,6 +527,7 @@ export async function loadTrace(no: string, force = false): Promise<Trace> {
     status, steps, group: groupOf(str(p.status, 'statusCode').toUpperCase(), status),
   }
   if (data.group === 'moving' && steps.length && !(data.eta = etaIn(p, steps))) noEta('菜鸟', p)
+  if (data.group === 'moving') keepNames(p)
   if (data.steps.length) traces.set(mailNo, { t: Date.now(), data })
   return data
 }
@@ -522,6 +536,7 @@ export async function loadTrace(no: string, force = false): Promise<Trace> {
 export async function delivering(no: string): Promise<{ left?: number; man?: Point; seenAt?: string }> {
   const r = await call('mtop.taobao.logisticstracedetailservice.queryalltrace', { mailNo: cleanNo(no), actor: 'RECEIVER', isShowDeliveryProgress: true, isShowExpressMan: true, isStandard: true, isUnique: true, ignoreInvalidNode: true })
   const p = (Array.isArray(r.result) ? r.result[0] : r.result)?.deliveryProgress ?? {}, latitude = Number(p.expressManLat), longitude = Number(p.expressManLon), left = Number(p.expressManPackages)
+  log(`菜鸟派送: 快递员位置${latitude && longitude ? '有' : '没有'}, App 里的地图${String(p.canEnterPackageMapMode) === 'true' ? '能' : '不能'}看`)
   return { left: left > 0 ? left : undefined, seenAt: Number(p.expressManLatestTime) > 0 ? stamp(p.expressManLatestTime) || undefined : undefined, man: latitude && longitude ? { latitude, longitude } : undefined }
 }
 

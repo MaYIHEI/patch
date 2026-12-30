@@ -3,7 +3,7 @@ import { VStack, useEffect, useMemo, useState } from 'scripting'
 import { SOURCES, load, loadOne, useFeed } from '../feed'
 import type { Source } from '../feed'
 import { SOURCE_NAMES, sourcesOf } from '../history'
-import { Empty, Fit, Note, Page, Pills, Rows, Title } from '../kit'
+import { Cells, Empty, Fit, Note, Page, Pills, Rows, Title } from '../kit'
 import type { Item } from '../parcels'
 import { people, personOf } from '../people'
 import { dyHidden } from '../douyin'
@@ -51,14 +51,13 @@ export const found = (x: Item, text: string) => text.toUpperCase().split(/\s+/).
 export function SearchPage() {
   const { items } = useFeed(), [hold] = useState(newHold), open = useOpener(hold), [text, setText] = useState(''), [only, setOnly] = useState(''), n = useRoom(only)
   const pills = pillsOf(items), seen = items.filter(x => found(x, text) && picked(x, only)), { wait, move, unsent, done } = sortOut(seen)
-  const part = (title: string, all: Item[]) => all.length ? <VStack key={title} spacing={8}><Title text={title} more={`${all.length} 件`} /><Rows lazy left={74} slide={all.slice(0, n).map(more)}>{all.slice(0, n).map(x => <Line key={idOf(x)} x={x} open={open} />)}</Rows></VStack> : null
+  const part = (title: string, all: Item[]) => all.length > 0 && { key: title, view: <VStack spacing={8}><Title text={title} more={`${all.length} 件`} /><Rows lazy left={74} slide={all.slice(0, n).map(more)}>{all.slice(0, n).map(x => <Line key={idOf(x)} x={x} open={open} />)}</Rows></VStack> }
   return (
     <Page title="搜索" behind={<Door hold={hold} />} find={{ value: text, onChanged: setText, prompt: '商品、单号、驿站、取件码' }} {...float(pills, only, setOnly)}>
-      {part('待取', wait)}
-      {part('在路上', move)}
-      {part('待发货', unsent)}
-      {part('已签收', done)}
-      {seen.length ? null : <Empty icon="magnifyingglass" title="没有符合的包裹" text={text || only ? '换个词试试，或者选「全部」。' : '登录账号或加单号后，就能在这里搜。'} />}
+      <Cells parts={[
+        part('待取', wait), part('在路上', move), part('待发货', unsent), part('已签收', done),
+        !seen.length && { key: 'none', view: <Empty icon="magnifyingglass" title="没有符合的包裹" text={text || only ? '换个词试试，或者选「全部」。' : '登录账号或加单号后，就能在这里搜。'} /> },
+      ]} />
     </Page>
   )
 }

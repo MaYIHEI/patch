@@ -3,6 +3,7 @@ import { Rectangle, Text, useEffect, useRef, useState } from 'scripting'
 import { isNo, cleanNo } from '../taobao'
 import type { Item } from '../parcels'
 import { keyOf } from '../parcels'
+import { log } from '../log'
 import { stationName } from '../stations'
 import { AccountsPage } from './AccountsPage'
 import { AddPage } from './AddPage'
@@ -16,7 +17,7 @@ export type Hold = { go: (to: To) => void }
 export const newHold = (): Hold => ({ go: () => {} })
 /** 打开一件. 没有单号的看取件码, 都没有就说明一下 */
 export const opener = (hold: Hold) => (x: Item) => {
-  if (isNo(x.no) || x.order) hold.go({ item: x })
+  if (isNo(x.no) || x.order) { log('看详情'); hold.go({ item: x }) }
   else if (x.code) showCodes(x.station ? stationName(x.station) : x.company, [x])
   else Dialog.alert({ title: x.title, message: '这件没有给出运单号，查不了物流。' })
 }

@@ -13,24 +13,27 @@ import type { WidgetDataCache } from '../widgetData'
 
 const SIZE: Record<Family, [string, number, number]> = {
   systemSmall: ['小', 158, 158], systemMedium: ['中', 338, 158], systemLarge: ['大', 338, 354],
+  systemExtraLargePortrait: [Device.isiPhone ? '超大' : '竖的超大', 338, 550], systemExtraLarge: ['超大', 715, 338],
   accessoryCircular: ['锁屏圆形', 76, 76], accessoryRectangular: ['锁屏长条', 172, 76], accessoryInline: ['锁屏一行字', 240, 26],
 }
-type SizeTab = 'systemSmall' | 'systemMedium' | 'systemLarge' | 'lock'
+type SizeTab = 'systemSmall' | 'systemMedium' | 'systemLarge' | 'huge' | 'lock'
+/** iPhone 只有竖的 */
+const HUGE: Family[] = Device.isiPhone ? ['systemExtraLargePortrait'] : ['systemExtraLarge', 'systemExtraLargePortrait']
 const LOCK: Family[] = ['accessoryRectangular', 'accessoryCircular', 'accessoryInline'], KINDS: Kind[] = ['全景', '美观', '数据', '单一用途']
 export const lookName = (l = getLook()) => l.mode === 'plain' ? '素净' : l.back === 'image' ? '自定义图片' : '自定义颜色'
 
 /** 按真实大小画, 再整体缩小. 预览里不能点 */
 function Preview(props: { style: Style; family: Family; data: WidgetDataCache; look?: Look; scale?: number }) {
-  const [, w, h] = SIZE[props.family], k = props.scale ?? 1, lock = props.family.startsWith('accessory')
+  const [, w, h] = SIZE[props.family], k = props.scale ?? (w > 400 ? 0.48 : 1), lock = props.family.startsWith('accessory')
   return (
     <ZStack frame={{ width: w * k, height: h * k }} allowsHitTesting={false}>
       <VStack frame={{ width: w, height: h }} padding={lock ? 4 : 0} scaleEffect={k}>{draw(props.style, props.family, paintOf(props.look ?? getLook(), true), { data: props.data, view: {}, slot: '' })}</VStack>
     </ZStack>
   )
 }
-const SizePicker = (props: { value: SizeTab; lock?: boolean; pick: (v: SizeTab) => void }) => (
+const SizePicker = (props: { value: SizeTab; full?: boolean; pick: (v: SizeTab) => void }) => (
   <Picker title="尺寸" labelsHidden pickerStyle="segmented" value={props.value} onChanged={(v: any) => props.pick(v as SizeTab)}>
-    <Text tag="systemSmall">小</Text><Text tag="systemMedium">中</Text><Text tag="systemLarge">大</Text>{props.lock ? <Text tag="lock">锁屏</Text> : null}
+    <Text tag="systemSmall">小</Text><Text tag="systemMedium">中</Text><Text tag="systemLarge">大</Text>{props.full ? <Text tag="huge">超大</Text> : null}{props.full ? <Text tag="lock">锁屏</Text> : null}
   </Picker>
 )
 
@@ -48,16 +51,17 @@ export function WidgetsPage() {
       </NavigationLink>
     )
   }
-  const shelf = (family: Family, all: Style[]) => family === 'systemMedium' || family === 'systemLarge' || family === 'accessoryInline'
+  const shelf = (family: Family, all: Style[]) => SIZE[family][1] > 200
     ? <VStack spacing={18}>{all.map(s => card(s, family))}</VStack>
     : <VStack spacing={18}>{all.filter((_, i) => i % 2 === 0).map((s, i) => <HStack key={s.name} spacing={12} alignment="top">{card(s, family)}{all[i * 2 + 1] ? card(all[i * 2 + 1], family) : <Spacer />}</HStack>)}</VStack>
   return (
     <Page title="桌面小组件">
       <VStack onAppear={again}><Rows><NavRow icon="paintpalette" title="外观" sub="背景、模糊、强调色、文字颜色" value={lookName()} destination={<LookPage data={data} />} /></Rows></VStack>
-      <VStack padding={{ top: 6 }}><SizePicker value={tab} lock pick={setTab} /></VStack>
+      <VStack padding={{ top: 6 }}><SizePicker value={tab} full pick={setTab} /></VStack>
       {tab === 'lock' ? LOCK.map(f => <VStack key={f} alignment="leading" spacing={12}><Title text={SIZE[f][0].slice(2)} />{shelf(f, stylesFor(f))}</VStack>)
+        : tab === 'huge' ? HUGE.map(f => <VStack key={f} spacing={12}>{shelf(f, stylesFor(f))}</VStack>)
         : KINDS.map(k => ({ k, all: stylesFor(tab).filter(s => s.kind === k) })).filter(g => g.all.length).map(({ k, all }) => <VStack key={tab + k} alignment="leading" spacing={12}><Title text={k} />{shelf(tab, all)}</VStack>)}
-      <Group note={`共 ${STYLES.length} 款。点一款可以设成这个尺寸默认的。${tab === 'lock' ? '锁屏的颜色由系统决定，不跟着外观变。' : ''}`}>
+      <Group note={`共 ${STYLES.length} 款。点一款可以设成这个尺寸默认的。${tab === 'lock' ? '锁屏的颜色由系统决定，不跟着外观变。' : tab === 'huge' ? '超大号目前只有这一款，iPhone 要 iOS 27 才能添加。' : ''}`}>
         <ToggleRow icon="shippingbox" title="用示例包裹预览" value={demo} onChanged={setDemo} />
       </Group>
       <Note text="加到桌面：长按桌面空白处，点左上角的「编辑」→「添加小组件」，搜 Scripting，选好尺寸放上去，再长按它点「编辑小组件」，脚本选「快递取件」。" />

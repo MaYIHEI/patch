@@ -32,7 +32,12 @@ function noteOf(message: string, place: string | null, brand: string | null) {
   return [brand && !place?.includes(brand) ? brand : null, extra].filter(Boolean).join(" · ")
 }
 
-function parseMessageDate(text: string): string | null {
+// 「请于 12-31 18:00 前取件」说的是最晚哪天取, 不是哪天到的
+const WHEN = "(?:20\\d{2}[-/.年])?(?:\\d{1,2}[-/.月]\\d{1,2}日?|今天|明天)\\s*(?:\\d{1,2}:\\d{2}(?::\\d{2})?)?"
+const DEADLINE_RE = new RegExp(`(?:请[于在]|截止|截至|最晚|最迟|务必)[^\\d，。,]{0,4}${WHEN}|${WHEN}\\s*[之以]?前(?![台往])`, "g")
+
+function parseMessageDate(message: string): string | null {
+  const text = message.replace(DEADLINE_RE, " ")
   const patterns = [
     /(20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}(?:日)?\s+\d{1,2}:\d{2}(?::\d{2})?)/,
     /(\d{1,2}[-/.月]\d{1,2}(?:日)?\s+\d{1,2}:\d{2}(?::\d{2})?)/,
@@ -78,7 +83,9 @@ function parseMessageDate(text: string): string | null {
     const d = new Date(normalized)
     // 没写年份又比现在晚, 是去年的
     if (bare && d.getTime() - now.getTime() > 86400_000) d.setFullYear(d.getFullYear() - 1)
-    if (!isNaN(d.getTime())) return d.toISOString()
+    // 还没到的、退成去年的, 说的是最晚哪天取
+    const ago = now.getTime() - d.getTime()
+    if (ago > -3600_000 && (!bare || ago < 300 * 86400_000)) return d.toISOString()
   }
 
   return null

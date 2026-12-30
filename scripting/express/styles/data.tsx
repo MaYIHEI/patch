@@ -1,7 +1,7 @@
 // 数据版: 表格、紧凑表格、流水. 一行一件, 列对齐, 双数行带底色
 import { Capsule, Circle, HStack, RoundedRectangle, Spacer, Text, VStack } from "scripting"
 import type { Done, Tile } from "../tiles"
-import { Again, Big, C, Lately, Line, More, Note, Nothing, OpenL, PART, Pic, Sheet, Tap, days, dots, low, opened, pageOf, partColor, shop, stayOf, whenOf } from "./parts"
+import { Again, Big, C, EmptyM, Lately, Line, More, Note, Nothing, OpenL, PART, Pic, Sheet, Tap, days, dots, goods, low, opened, pageOf, partColor, shop, stayOf, whenOf } from "./parts"
 import type { P } from "./parts"
 import { clockOf, dayOf } from "../words"
 
@@ -9,7 +9,8 @@ const ROADS = 5            // 「在路上」是派送、运输、待发三类�
 const band = (i: number) => i % 2 ? {} : { background: <RoundedRectangle cornerRadius={9} style="continuous" fill={C.fill} /> }
 const State = (props: { k: number; size?: number; w?: number }) => <Text font={props.size ?? 12} fontWeight="semibold" foregroundStyle={partColor(props.k)} fixedSize frame={{ width: props.w ?? 28, alignment: "leading" }}>{PART[props.k]}</Text>
 const When = (props: { x: Tile; size?: number; w?: number }) => { const { x } = props, s = stayOf(x); return <Text font={props.size ?? 12} fontWeight={!x.part && s.late ? "semibold" : "regular"} foregroundStyle={x.part ? C.sub : s.color} lineLimit={1} frame={props.w ? { width: props.w, alignment: "trailing" } : undefined}>{x.part ? whenOf(x.t) : s.text.replace("放了 ", "").replace("今天到", "今天")}</Text> }
-const goods = (x: Tile) => x.sms ? "短信" : x.name
+/** 件少时行高一点, 下面不空 */
+const tall = (high: number) => ({ minHeight: high, maxHeight: Math.round(high * 1.45) })
 
 export function TableL(p: P) {
   const { list, done } = p.data.tiles, { slot } = p, open = opened(p), part = p.view.part === 0 || p.view.part === ROADS ? p.view.part : undefined
@@ -38,7 +39,7 @@ export function TableL(p: P) {
 const Cols = (props: { x: Tile; i: number; high: number; size: number }) => {
   const { x, size } = props
   return (
-    <HStack spacing={8} padding={{ horizontal: 8 }} frame={{ height: props.high }} {...band(props.i)}>
+    <HStack spacing={8} padding={{ horizontal: 8 }} frame={tall(props.high)} {...band(props.i)}>
       <State k={x.part} size={size - 1} /><Text font={size} fontWeight="bold" fontDesign="rounded" lineLimit={1} minScaleFactor={0.6} frame={{ maxWidth: "infinity", alignment: "leading" }}>{x.head}</Text>
       <HStack spacing={5} frame={{ width: 88, alignment: "leading" }}><Pic url={x.pic} size={props.high - 8} /><Text font={size - 1} lineLimit={1}>{goods(x)}</Text></HStack>
       <Text font={size - 1} foregroundStyle={C.sub} lineLimit={1} frame={{ width: 28, alignment: "leading" }}>{x.company.slice(0, 2)}</Text><When x={x} size={size - 1} w={38} />
@@ -47,19 +48,19 @@ const Cols = (props: { x: Tile; i: number; high: number; size: number }) => {
 }
 /** 不够一屏时接着写最近签收的 */
 const Past = (props: { d: Done; i: number; high: number; size: number }) => (
-  <HStack spacing={8} padding={{ horizontal: 8 }} frame={{ height: props.high }} {...band(props.i)}><Text font={props.size - 1} foregroundStyle={C.sub} fixedSize frame={{ width: 28, alignment: "leading" }}>签收</Text><Text font={props.size} foregroundStyle={C.sub} lineLimit={1} frame={{ maxWidth: "infinity", alignment: "leading" }}>{props.d.name}</Text><Text font={props.size - 1} foregroundStyle={C.sub} lineLimit={1} fixedSize>{whenOf(props.d.t)}</Text></HStack>
+  <HStack spacing={8} padding={{ horizontal: 8 }} frame={tall(props.high)} {...band(props.i)}><Text font={props.size - 1} foregroundStyle={C.sub} fixedSize frame={{ width: 28, alignment: "leading" }}>签收</Text><Text font={props.size} foregroundStyle={C.sub} lineLimit={1} frame={{ maxWidth: "infinity", alignment: "leading" }}>{props.d.name}</Text><Text font={props.size - 1} foregroundStyle={C.sub} lineLimit={1} fixedSize>{whenOf(props.d.t)}</Text></HStack>
 )
 export function TableM(p: P) {
   const { list, done } = p.data.tiles, n = Math.min(5, list.length)
-  if (!n) return <Nothing data={p.data} />
+  if (!n) return <EmptyM data={p.data} />
   return <Sheet inset={11}>{list.slice(0, 5).map((x, i) => <Cols key={x.id} x={x} i={i} high={27} size={13} />)}{done.slice(0, 5 - n).map((d, i) => <Past key={`d${i}`} d={d} i={n + i} high={27} size={13} />)}</Sheet>
 }
 export function TableS(p: P) {
   const { list, done } = p.data.tiles, n = Math.min(5, list.length)
   if (!n) return <Nothing data={p.data} />
   return <Sheet inset={11}>
-    {list.slice(0, 5).map((x, i) => <HStack key={x.id} spacing={6} padding={{ horizontal: 6 }} frame={{ height: 27 }} {...band(i)}><Pic url={x.pic} size={18} /><Text font={13} fontWeight="bold" fontDesign="rounded" lineLimit={1} minScaleFactor={0.55}>{x.head}</Text><Spacer minLength={0} /><When x={x} size={11} /></HStack>)}
-    {done.slice(0, 5 - n).map((d, i) => <HStack key={`d${i}`} spacing={6} padding={{ horizontal: 6 }} frame={{ height: 27 }} {...band(n + i)}><Pic url={d.pic} size={18} /><Text font={12} foregroundStyle={C.sub} lineLimit={1}>{d.name}</Text><Spacer minLength={0} /><Text font={11} foregroundStyle={C.sub} fixedSize>{whenOf(d.t)}</Text></HStack>)}
+    {list.slice(0, 5).map((x, i) => <HStack key={x.id} spacing={6} padding={{ horizontal: 6 }} frame={tall(27)} {...band(i)}><Pic url={x.pic} size={18} /><Text font={13} fontWeight="bold" fontDesign="rounded" lineLimit={1} minScaleFactor={0.55}>{x.head}</Text><Spacer minLength={0} /><When x={x} size={11} /></HStack>)}
+    {done.slice(0, 5 - n).map((d, i) => <HStack key={`d${i}`} spacing={6} padding={{ horizontal: 6 }} frame={tall(27)} {...band(n + i)}><Pic url={d.pic} size={18} /><Text font={12} foregroundStyle={C.sub} lineLimit={1}>{d.name}</Text><Spacer minLength={0} /><Text font={11} foregroundStyle={C.sub} fixedSize>{whenOf(d.t)}</Text></HStack>)}
   </Sheet>
 }
 export function DenseL(p: P) {
@@ -92,7 +93,7 @@ export function FlowL(p: P) {
     if ((room -= 27 + (fresh ? i ? 33 : 26 : 0)) < 0) break
     if (fresh) rows.push(<VStack key={`h${i}`} alignment="leading" spacing={0} padding={{ top: i ? 6 : 0 }}>{i ? <Line /> : null}<HStack frame={{ height: 26 }}><Text font={14} fontWeight="bold">{dayOf(e.t!)}</Text><Spacer minLength={0} />{i ? null : <Again data={p.data} text={p.data.parcelsAt ? `更新于 ${whenOf(p.data.parcelsAt)}` : ""} />}</HStack></VStack>)
     day = d
-    rows.push(<HStack key={String(i)} spacing={8} frame={{ height: 27 }}><Text font={12} monospacedDigit foregroundStyle={C.sub} frame={{ width: 36, alignment: "leading" }}>{clockOf(e.t!)}</Text><Circle fill={partColor(e.k)} frame={{ width: 7, height: 7 }} /><Text font={13} fontWeight="semibold" lineLimit={1} frame={{ maxWidth: 84, alignment: "leading" }} fixedSize={{ horizontal: e.name.length < 7, vertical: false }}>{e.name}</Text><Text font={13} fontWeight={e.code ? "semibold" : "regular"} foregroundStyle={e.code ? C.accent : C.sub} lineLimit={1}>{e.text}</Text><Spacer minLength={0} /></HStack>)
+    rows.push(<HStack key={String(i)} spacing={8} frame={tall(27)}><Text font={12} monospacedDigit foregroundStyle={C.sub} frame={{ width: 36, alignment: "leading" }}>{clockOf(e.t!)}</Text><Circle fill={partColor(e.k)} frame={{ width: 7, height: 7 }} /><Text font={13} fontWeight="semibold" lineLimit={1} frame={{ maxWidth: 84, alignment: "leading" }} fixedSize={{ horizontal: e.name.length < 7, vertical: false }}>{e.name}</Text><Text font={13} fontWeight={e.code ? "semibold" : "regular"} foregroundStyle={e.code ? C.accent : C.sub} lineLimit={1}>{e.text}</Text><Spacer minLength={0} /></HStack>)
   }
   return <Sheet inset={16}>{rows}</Sheet>
 }

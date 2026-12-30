@@ -18,6 +18,8 @@ export interface Config {
   autoLock: boolean            // 有新到站的自动放到锁屏
   nearby: boolean              // 到驿站附近提醒
   realMap: boolean             // 「路线图」用真实地图, 要 Scripting PRO
+  appleRoad: boolean           // 没有官方路线的用苹果地图画示意路线, 要 Scripting PRO
+  amapRoad: boolean            // 同上, 用高德, 要用户自己的 Key
   openLook: boolean            // 打开脚本就去各家查. 关了只有下拉才查
   every: number                // 小组件几小时查一次, 自定义的可以有小数
 }

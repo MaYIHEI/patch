@@ -3,7 +3,7 @@ import { Canvas, Capsule, Circle, HStack, Image, Rectangle, Spacer, Text, VStack
 import { fit, mapOf, shotOf } from "../map"
 import type { Route } from "../map"
 import type { Tile } from "../tiles"
-import { Big, C, Cover, Detail, IdCode, Lately, Line, More, Note, Nothing, OpenL, OpenM, PART, Pic, Road, Sheet, Steps, Taken, Tap, dots, hoursOf, linkTo, low, opened, partColor, shop, stayOf, turn, whenOf } from "./parts"
+import { Big, C, Cover, Detail, EmptyM, IdCode, Lately, Line, More, Note, Nothing, OpenL, OpenM, PART, Pic, Road, Sheet, Steps, Taken, Tap, dots, hoursOf, linkTo, low, opened, partColor, shop, stayOf, turn, whenOf } from "./parts"
 import type { P } from "./parts"
 
 const PAD = 18
@@ -17,8 +17,8 @@ const Field = (props: { k: string; v: string; color?: any }) => <VStack alignmen
 /** 票上的三格. 没有的那格不写 */
 function Fields({ x }: { x: Tile }) {
   const s = stayOf(x), all: [string, string, any?][] = x.part
-    ? [x.place === x.head || x.place === x.company ? ["尾号", x.tail ?? ""] : ["现在", x.place], ["更新", whenOf(x.t)], ["快递", x.company]]
-    : [["取件点", shop(x.place)], ["营业", hoursOf(x).replace("营业到 ", "到 ").replace(/^关门了，/, "")], ["放了", s.text.replace("放了 ", ""), s.late ? s.color : undefined]]
+    ? [x.place === x.head || x.place === x.company ? ["尾号", x.tail ?? ""] : x.place.startsWith("从") ? ["出发地", x.place.slice(1, -2)] : [x.head.startsWith("发往") && x.place.includes((x.mini ?? x.head).slice(2)) ? "下一站" : "现在", x.place], ["更新", whenOf(x.t)], ["快递", x.company]]
+    : [["取件点", shop(x.place)], ["营业", hoursOf(x, true).replace("营业到 ", "到 ")], ["放了", s.text.replace("放了 ", ""), s.late ? s.color : undefined]]
   return <HStack spacing={10}>{all.filter(f => f[1]).map(([k, v, c]) => <Field key={k} k={k} v={v} color={c} />)}</HStack>
 }
 const Left = (props: { n: number; slot: string; next: { n: number } }) => props.n > 0 ? <Tap slot={props.slot} to={props.next}><Text font={13} fontWeight="semibold" foregroundStyle={C.accent} frame={{ height: 30 }} contentShape="rect" fixedSize>{`还有 ${props.n} 件`}</Text></Tap> : null
@@ -48,7 +48,7 @@ export function TicketL(p: P) {
 export function TicketM(p: P) {
   const open = opened(p), { x, next, left } = turn(p), { slot, view } = p
   if (open) return <OpenM x={open} slot={slot} back={{ n: view.n }} />
-  if (!x) return <Nothing data={p.data} />
+  if (!x) return <EmptyM data={p.data} />
   return (
     <Sheet inset={0}>
       <HStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
@@ -110,7 +110,7 @@ export function FilmL(p: P) {
 export function FilmM(p: P) {
   const open = opened(p), { x } = turn(p), { slot, view } = p
   if (open) return <OpenM x={open} slot={slot} back={{ n: view.n }} />
-  if (!x) return <Nothing data={p.data} />
+  if (!x) return <EmptyM data={p.data} />
   const s = stayOf(x)
   return (
     <Sheet inset={0}>
@@ -126,20 +126,20 @@ export function FilmM(p: P) {
   )
 }
 
-/** 走过的实线, 没走的虚线. 离得太近的城市只留两头和现在这站的名字 */
+/** 走过的实线, 没走的虚线. 货车在正中, 画到外面的城市不标. 离得太近的只留两头和现在这站的名字 */
 function Roads(props: { map: Route; w: number; high: number }) {
-  const { path, end } = props.map, { w, high } = props, all = end ? [...path, end] : path, shot = shotOf(props.map, w, high), at = shot?.at ?? fit(all, w, high, { x: 46, top: 40, bottom: 34 }), now = path.length - 1
-  const order = [now, ...(end ? [all.length - 1] : []), 0, ...(shot ? [] : all.map((_, i) => i))].filter((v, i, a) => a.indexOf(v) === i), named: number[] = []
-  for (const i of order) if (named.every(j => Math.abs(at[i].x - at[j].x) > 58 || Math.abs(at[i].y - at[j].y) > 34)) named.push(i)
+  const { path, end } = props.map, { w, high } = props, all = end ? [...path, end] : path, shot = shotOf(props.map, w, high), now = path.length - 1, at = shot?.at ?? fit(all, now, w, high)
+  const order = [now, ...(end ? [all.length - 1] : []), ...(now ? [now - 1] : []), 0, ...(shot ? [] : all.map((_, i) => i))].filter((v, i, a) => a.indexOf(v) === i), named: number[] = []
+  for (const i of order) if (at[i].x > 24 && at[i].x < w - 24 && at[i].y > 12 && at[i].y < high - 12 && named.every(j => Math.abs(at[i].x - at[j].x) > 46 || Math.abs(at[i].y - at[j].y) > 28)) named.push(i)
   // 真实地图上本来就有城市名, 只标起点、现在和终点
   // 名字放在右、左、下、上里离两边的线最远的那侧
   const beside = (i: number) => {
     const c = at[i], r = i === now ? 16 : 6, half = all[i].name.replace(/市$/, "").length * (i === now ? 7 : 6), near = [at[i - 1], at[i + 1]].filter(Boolean).map(p => { const d = Math.hypot(p.x - c.x, p.y - c.y) || 1; return { x: (p.x - c.x) / d, y: (p.y - c.y) / d } })
-    const [x, y] = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => ({ v: [x, y], bad: Math.max(...near.map(n => n.x * x + n.y * y)) + (c.x + x * (r + 6 + half * 2) > w || c.x + x * (r + 6 + half * 2) < 0 ? 9 : 0) })).sort((a, b) => a.bad - b.bad)[0].v
+    const [x, y] = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => ({ v: [x, y], bad: Math.max(...near.map(n => n.x * x + n.y * y)) + (c.x + x * (r + 6 + half * 2) > w || c.x + x * (r + 6 + half * 2) < 0 || c.y + y * (r + 19) > high || c.y + y * (r + 19) < 0 ? 9 : 0) })).sort((a, b) => a.bad - b.bad)[0].v
     return { x: c.x + x * (r + 5 + half), y: c.y + y * (r + 11) }
   }
   return (
-    <ZStack frame={{ width: w, height: high }}>
+    <ZStack frame={{ width: w, height: high }} clipped>
       {shot ? <Image image={C.custom ? C.night ? shot.dark : shot.light : { light: shot.light, dark: shot.dark }} resizable scaleToFill frame={{ width: w, height: high }} clipped /> : <Rectangle fill={C.fill} />}
       <Canvas opaque={false} frame={{ width: w, height: high }} draw={ctx => {
         ctx.fillStyle = C.line

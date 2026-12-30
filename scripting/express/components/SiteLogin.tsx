@@ -4,7 +4,7 @@ import { Button, HStack, Image, Navigation, NavigationStack, ProgressView, Round
 import { BRANDS } from '../accounts'
 import { FONT, GAP, MOTION, RADIUS, STATE, ink } from '../design'
 import { ActionRow, Card, Group, Note, Page, Pills, Wide } from '../kit'
-import { importPdd } from '../shops'
+import { importPdd, pastePdd } from '../shops'
 import { SITES, drive } from '../signin'
 import type { Act, Now, SiteId, Way } from '../signin'
 import { ParcelError, startQr } from '../taobao'
@@ -16,7 +16,7 @@ import { openDyInPage, openInPage, openSfInPage, signInWith, signedIn, webLogin 
 const WAY: Record<Way, string> = { sms: '短信验证码', pwd: '账号密码', qr: '扫码' }
 const TALL = 460
 const HINT: Partial<Record<SiteId, string>> = {
-  pdd: '用手机号登录后，手机上的拼多多 App 可能会被退出登录，不想这样就用「从 BoxJS 导入」。',
+  pdd: '用手机号登录后，手机上的拼多多 App 可能会被退出登录，不想这样就用下面的「从 BoxJS 导入」或「粘贴 Cookie」。',
   dy: '抖音、极速版和头条用同一个账号买的都能看到。',
 }
 
@@ -187,8 +187,9 @@ export function SiteLoginPage(props: { id: SiteId; onDone: () => void; bar?: any
         {cut ? <Button title="重新填手机号或账号" action={() => { start() }} /> : null}
         {over || fine || coded || ask || open || way === 'qr' ? null : <Note text={`点按钮就表示你同意${site.terms}。没注册过的手机号，平台可能会直接新建账号。`} />}
         <Note text={`手机号、密码和验证码只填进${brand.name}官方登录页，不保存。登录信息只存在这台设备的钥匙串里。${HINT[id] ?? ''}`} />
-        {id === 'pdd' ? <Group note="会抓包的人用，不会把 App 顶下线。代理软件里装好 BoxJS 和 paperclip 的拼多多签到脚本，打开一次拼多多 App，再点这里。脚本每天自动续期，换了新的登录这里会跟着换；过期了就打开一次 App。">
+        {id === 'pdd' ? <Group note="会抓包的人用，不会把 App 顶下线。装了 paperclip 拼多多签到脚本的，打开一次拼多多 App 再点「从 BoxJS 导入」，脚本每天续期，这里跟着换。没装脚本的，把抓到的带 PDDAccessToken 和 pdd_user_id 的整段 Cookie 复制下来，点「粘贴 Cookie」，组件每天自己续期一次。这段 Cookie 等于你的登录，别发给别人。">
           <ActionRow icon="square.and.arrow.down" title="从 BoxJS 导入" action={run(importPdd)} />
+          <ActionRow icon="doc.on.clipboard" title="粘贴 Cookie" action={run(async () => pastePdd(await Pasteboard.getString() ?? ''))} />
         </Group> : null}
         {id === 'dy' && web && face && now?.scan ? <Group note="有另一台登录着抖音的手机就直接扫。只有这一台时先存到相册，去抖音的扫一扫里从相册选它，确认后回到这里。">
           <ActionRow icon="square.and.arrow.down" title={saved || '把二维码存到相册'} action={async () => { const png = (await web.takeSnapshot())?.toPNGData(); setSaved(png && await Photos.savePhoto(png) ? '已存到相册' : '没存进相册，检查一下照片权限') }} />

@@ -4,6 +4,7 @@ import type { Config, PickupInfo } from "./types"
 import { extractPickupFromText, splitMessages } from "./parser"
 import { record } from "./history"
 import { allItems, asPickup, keyOf, learnCodes, markOf, newestAt, pickByCode, readAt, same } from "./parcels"
+import type { Item } from "./parcels"
 import { announce, remind } from "./remind"
 import { Shared } from "./shared"
 import { learnStations } from "./stations"
@@ -49,11 +50,6 @@ function visible(): PickupInfo[] {
     .map((x) => ({ courier: x.courier, code: x.code, snippet: x.snippet, date: x.date, importedAt: x.importedAt, picked: !!x.pickedAt, ...(x.mine ? { pickedAt: x.pickedAt } : {}) }))
 }
 
-const change = (match: (x: Saved) => boolean, patch: Partial<Saved>) => {
-  save(load().map((x) => match(x) ? { ...x, ...patch } : x))
-  return refreshWidgetDataCacheFromStore()
-}
-
 export async function getHomePickupsFromStore() {
   return visible()
 }
@@ -79,8 +75,12 @@ export async function importAnyDataToStore(data: string) {
 }
 
 /** 短信和淘宝包裹里同一个取件码一起标记 */
-export const markPickedInStore = (code: string) => { pickByCode(code, true, visible()); return change((x) => x.code === code, { pickedAt: Date.now(), mine: true }) }
-export const unmarkPickedInStore = (code: string) => { pickByCode(code, false, visible()); return change((x) => x.code === code, { pickedAt: undefined, mine: undefined }) }
+export function setPicked(code: string, on: boolean, items: Item[] = allItems(visible())) {
+  pickByCode(code, on, items)
+  save(load().map((x) => x.code === code ? { ...x, pickedAt: on ? Date.now() : undefined, mine: on || undefined } : x))
+}
+export const markPickedInStore = (code: string) => { setPicked(code, true); return refreshWidgetDataCacheFromStore() }
+export const unmarkPickedInStore = (code: string) => { setPicked(code, false); return refreshWidgetDataCacheFromStore() }
 
 const drop = (match: (x: Saved) => boolean) => {
   save(load().filter((x) => !match(x)))
@@ -102,7 +102,7 @@ function takePicked() {
   // 只有另一边才知道的件, 这边还没有, 留着等查到了再记
   const known = allItems(visible())
   for (const a of actions) if (a.code && Date.now() - a.createdAt < DAY && !known.some((x) => same(x.code, a.code))) appendWidgetAction(a)
-  for (const code of codes) pickByCode(code, true, visible())
+  for (const code of codes) pickByCode(code, true, allItems(visible()))
   save(load().map((x) => codes.includes(x.code) && !x.pickedAt ? { ...x, pickedAt: Date.now(), mine: true } : x))
 }
 

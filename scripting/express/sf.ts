@@ -1,12 +1,12 @@
-// 顺丰: 官网「运单查询」里我收的件. 和网页用同一个接口, 不用签名, 带登录 Cookie 就行
+// 顺丰: 官网「运单查询」里我收的件. 和网页用同一个接口, 带登录 Cookie. 只有查物流的要签名
 // - 用户在顺丰官方页面里登录, 滑块和验证码都自己完成
 // - 登录 Cookie 只存 Keychain, 只发给 www.sf-express.com
 import { Script, fetch } from 'scripting'
-import { log, place } from './log'
-import { cityIn, cityNamed, locate } from './route'
-import { groupBy, pickCode, stationIn } from './shops'
-import { ParcelError, UA, enough, loadTrace, stamp, telIn } from './taobao'
-import type { More, Parcel, Point, Step, Trace, Track } from './taobao'
+import { hide, log, place } from './log'
+import { cityIn, cityNamed } from './route'
+import { groupBy, pickIn } from './shops'
+import { ParcelError, UA, enough, loadTrace, md5, stamp, telIn } from './taobao'
+import type { Lock, More, Parcel, Point, Step, Trace, Track } from './taobao'
 
 const SITE = 'https://www.sf-express.com'
 const API = `${SITE}/sf-service-core-web/service`
@@ -21,15 +21,15 @@ const readLogin = (): Login | null => { const raw = Keychain.get(KEY); return ra
 const saveLogin = (x: Login) => { if (!Keychain.set(KEY, JSON.stringify(x))) throw new ParcelError('net', '登录信息没能存进钥匙串') }
 export const sfState = () => readLogin()?.state ?? 'none'
 let gen = 0          // 换了账号, 旧的结果不再存
-export function sfLogout() { gen++; men.clear(); raws.clear(); Keychain.remove(KEY); AppStorage.remove(KEY) }
+export function sfLogout() { gen++; men.clear(); raws.clear(); details.clear(); tracks.clear(); Keychain.remove(KEY); AppStorage.remove(KEY) }
 
 const tillOf = (all: { name: string; expiresDate?: Date | null }[]) => { const end = all.find(c => c.name === KEEP)?.expiresDate; return end ? new Date(end).getTime() : undefined }
 /** 顺丰续的 Cookie 直接收进 jar. 接口自己也会用自动登录的凭证, 用一次可能就换一个, 换了马上存, 小组件随时会被系统停掉 */
-async function call(jar: Jar, path: string, body?: unknown, query = ''): Promise<any> {
+async function call(jar: Jar, path: string, body?: unknown, query = '', extra: Jar = {}): Promise<any> {
   const kept = jar[KEEP]
   const res = await fetch(`${API}/${path}?lang=sc&region=cn&translate=sc${query}`, {
     method: body ? 'POST' : 'GET', timeout: 20,
-    headers: { 'User-Agent': UA, Referer: `${SITE}/chn/sc/waybill/list`, Cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; '), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { 'User-Agent': UA, Referer: `${SITE}/chn/sc/waybill/list`, Cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; '), ...(body ? { 'Content-Type': 'application/json' } : {}), ...extra },
     ...(body ? { body: JSON.stringify(body) } : {}),
   } as any)
   for (const c of res.cookies) if (c.value) jar[c.name] = c.value
@@ -40,7 +40,7 @@ async function call(jar: Jar, path: string, body?: unknown, query = ''): Promise
     if (kept && now?.jar[KEEP] === kept) saveLogin({ ...now, jar: { ...now.jar, ...jar }, till: tillOf(res.cookies) })
   }
   let r: any
-  try { r = JSON.parse(await res.text()) } catch { throw new ParcelError('net', '顺丰返回的内容看不懂，稍后再试') }
+  try { r = JSON.parse(await res.text()) } catch { log(`顺丰 ${path.replace(/SF[\w,]+/gi, '*')}: 看不懂, ${res.status}`); throw new ParcelError('net', '顺丰返回的内容看不懂，稍后再试') }
   log(`顺丰 ${path.replace(/SF[\w,]+/gi, '*')}: ${r.code === 0 ? '有' : `${r.code} ${r.message ?? ''}`}`)
   if (r.code === 121) throw new ParcelError('login', '顺丰登录已过期，请重新登录')
   if (r.code !== 0 || !r.result) throw new ParcelError('net', `顺丰没返回结果：${r.message || r.code}`)
@@ -60,8 +60,8 @@ export function fromSf(o: any, steps: Step[] = []): Parcel | null {
   return {
     no, shop: 'sf', company: '顺丰速运', logo: LOGO, title: `顺丰 尾号 ${no.slice(-4)}`, group, status: group === 'pickup' ? '待取件' : status, last: last || undefined,
     eta: group === 'moving' && eta ? `预计 ${eta.slice(5, 16)} 送达` : undefined, time: (group === 'done' && stamp(o.endTime)) || steps[0]?.time || undefined,
-    ...(group === 'moving' ? { steps: steps.slice(0, 20), ends: { from: cityNamed(s(o.originOld) || s(o.origin)).replace(/市$/, '') || undefined, to: cityNamed(s(o.destinationOld) || s(o.destination)).replace(/市$/, '') || undefined } } : {}),
-    code: group === 'pickup' ? pickCode(last) : undefined, station: group === 'pickup' ? stationIn(last) : undefined,
+    ...(group === 'moving' ? { steps: steps.slice(0, 20), ends: { from: cityNamed(s(o.originateCityName)).replace(/市$/, '') || undefined, to: cityNamed(s(o.destinationCityName)).replace(/市$/, '') || undefined } } : {}),
+    ...(group === 'pickup' ? pickIn(steps) : {}),
   }
 }
 
@@ -75,10 +75,18 @@ function withEnds(x: any): Step[] {
   return steps.map((p, i) => ({ ...p, city: cityIn(p.text) || (i === end ? cityNamed(s(x.originOld) || s(x.origin)) : i === 0 && /签收/.test(p.status + p.text) ? cityNamed(s(x.destinationOld) || s(x.destination)) : '') }))
 }
 
-/** 一次能问多个运单号 */
-async function routesOf(jar: Jar, nos: string[]): Promise<Map<string, Step[]>> {
-  const r = await call(jar, `waybillRoute/${nos.join(',')}/routes`)
-  return new Map((Array.isArray(r.routes) ? r.routes : []).map((x: any) => [s(x?.id).toUpperCase(), withEnds(x)] as [string, Step[]]))
+// 官网网页给查物流用的编号和密钥, 写在它公开的 js 里, 谁打开都一样, 和用户的账号无关
+const WEB_ID = 'ac27f472f1a74e409d1c53d12da115bb', WEB_KEY = '7c9cac59a55b499dac6f2e2a6d1accb1'
+/** 官网的签名: 各项按名字排好连起来, 取 MD5 */
+function signed(body: unknown): Jar {
+  const nonce = Math.random().toString(36).slice(2, 8).padEnd(6, '0'), timestamp = String(Date.now())
+  return { appId: WEB_ID, nonce, timestamp, sign: md5(`appId=${WEB_ID}&appSecret=${WEB_KEY}&body=${JSON.stringify(body)}&nonce=${nonce}&timestamp=${timestamp}`) }
+}
+/** 一次能问多个运单号. 要滑块验证的当作问不到, 不去过验证. 不是自己名下的要带上收件人或寄件人手机号后四位 (tail), 和官网一样 */
+async function routesOf(jar: Jar, nos: string[], tail = ''): Promise<{ routes: Map<string, Step[]>; lock?: Lock }> {
+  const body = { waybillNos: nos, language: 'zh_CN', mediaCode: 'PC.OWF', ...(tail ? { mobileLastFourDigits: tail } : {}) }, r = await call(jar, 'waybillRoute/search', body, '', signed(body)), list: any[] = Array.isArray(r.waybillRoutes) ? r.waybillRoutes : [], many = (k: string) => r[k]?.length ?? 0
+  log(`顺丰物流: 问 ${nos.length} 件, 给了 ${list.length} 件, 查不到 ${many('invalidWaybillNos')}, 要验证手机号 ${many('unauthorizedWaybillNos')}, 查得太多 ${many('restrictedWaybillNos')}${tail ? ', 带了后四位' : ''}`)
+  return { routes: new Map(list.map((x: any) => [s(x?.id).toUpperCase(), withEnds(x)] as [string, Step[]])), lock: many('restrictedWaybillNos') ? 'busy' : many('unauthorizedWaybillNos') ? tail ? 'wrong' : 'need' : undefined }
 }
 
 async function read(jar: Jar): Promise<Bills> {
@@ -96,13 +104,13 @@ async function read(jar: Jar): Promise<Bills> {
   }
   // 列表里没有最新物流, 还没签收的一起再问一次. 问不到不影响列表
   const going = list.map(o => fromSf(o)).filter((x): x is Parcel => !!x && x.group !== 'done').map(x => x.no)
-  let note = '不用查', failed = false
-  const routes = going.length ? await Promise.all(Array.from({ length: Math.ceil(going.length / 20) }, (_, i) => routesOf(jar, going.slice(i * 20, i * 20 + 20)))).then(all => new Map(all.flatMap(m => [...m]))).then(m => { note = `问 ${going.length} 件, 有 ${m.size} 件`; return m }, e => { failed = true; note = (e as Error).message; return new Map<string, Step[]>() }) : new Map<string, Step[]>()
+  let note = '不用查'
+  const routes = going.length ? await Promise.all(Array.from({ length: Math.ceil(going.length / 20) }, (_, i) => routesOf(jar, going.slice(i * 20, i * 20 + 20)))).then(all => new Map(all.flatMap(m => [...m.routes]))).then(m => { note = `问 ${going.length} 件, 有 ${m.size} 件`; return m }, e => { note = (e as Error).message; return new Map<string, Step[]>() }) : new Map<string, Step[]>()
   for (const o of list) raws.set(s(o?.waybillno).toUpperCase(), o)
   const items = list.map(o => fromSf(o, routes.get(s(o?.waybillno).toUpperCase()))).filter((x): x is Parcel => !!x)
     .map(x => {
-      const old = failed && x.group !== 'done' ? sfParcels().find(y => y.no === x.no) : undefined
-      // 物流没问到, 用上次的. 列表里的状态是新的, 要跟上
+      const old = x.group !== 'done' && !routes.get(x.no)?.length ? was.find(y => y.no === x.no) : undefined
+      // 物流没问到, 或者说查得太多没给这一件, 用上次的. 列表里的状态是新的, 要跟上
       return !old ? x : old.group === 'pickup' ? old : { ...old, group: x.group, status: x.status, eta: x.eta }
     })
   // 排查用: 只有字段名和状态编号
@@ -129,16 +137,27 @@ export async function openSf(show: (web: WebViewController) => Promise<void>) {
     jar = Object.fromEntries(all.map(c => [c.name, c.value]))
     till = tillOf(all)
   } finally { web.dispose() }
-  let bills: Bills
-  try { bills = await read(jar) } catch (e) { throw e instanceof ParcelError && e.kind === 'login' ? new ParcelError('login', '还没登录成功，再试一次') : e }
+  let bills: Bills | undefined
+  // 官网已经登录好, 只是没连上的, 登录留着, 不用再收一次短信
+  try { bills = await read(jar) } catch (e) { if (e instanceof ParcelError && e.kind === 'login') throw new ParcelError('login', '还没登录成功，再试一次'); if (!jar.loginUser) throw e }
   gen++
   saveLogin({ jar, state: 'ok', since: Date.now(), till })
   log(`顺丰: 登录好了, 自动登录的凭证${jar[KEEP] ? '有' : '没有'}`)
-  AppStorage.set(KEY, bills)
+  bills ? AppStorage.set(KEY, bills) : AppStorage.remove(KEY)
 }
 
 export const sfAt = () => AppStorage.get<Bills>(KEY)?.t ?? 0
 export const sfParcels = () => AppStorage.get<Bills>(KEY)?.items ?? []
+/** 点开时查到更新的物流, 存回列表, 主页和小组件才跟着变. 签收听列表的 */
+export function sfKeep(no: string, steps: Step[]): boolean {
+  const was = AppStorage.get<Bills>(KEY), x = was?.items.find(p => p.no === no && p.group === 'moving'), top = steps[0]
+  if (!was || !x || !top || top.time <= (x.time ?? '')) return false
+  const group = groupBy(top.status || x.status, top.text)
+  if (group === 'done') return false
+  const at = group === 'pickup' ? { group: 'pickup' as const, status: '待取件', eta: undefined, ...pickIn(steps) } : {}
+  AppStorage.set(KEY, { ...was, items: was.items.map(p => p === x ? { ...x, last: top.text, time: top.time, steps: steps.slice(0, 20), ...at } : p) })
+  return true
+}
 /** 顺丰自己会更新的单号, 别家不用再问. 登录过期了就都不算, 存着的已经旧了 */
 export const sfCovers = () => new Set(sfState() === 'ok' ? sfParcels().map(x => x.no) : [])
 const keptNote = () => { const x = readLogin(); return x ? `登录: ${x.since ? `${Math.floor((Date.now() - x.since) / 86400_000)} 天前` : '3.7.6 之前'}, 自动登录的凭证${x.jar[KEEP] ? `有${x.till ? `, 到 ${new Date(x.till).toLocaleString('zh-CN')} 为止` : ''}` : '没有'}` : '' }
@@ -209,7 +228,17 @@ export async function loadBills(force = false): Promise<void> {
 
 /** 一个运单的寄件人、收件人和费用, 官网运单页用的接口. 有个人信息, 只放内存 */
 const raws = new Map<string, any>()
-export const sfBill = async (no: string): Promise<any> => ({ ...raws.get(no), ...await withLogin(jar => call(jar, `waybill/${no}/detail`)) })
+export const sfBill = async (no: string): Promise<any> => ({ ...raws.get(no), ...await withLogin(jar => detailOf(jar, no)) })
+/** 订单信息、派件员和路线都要用, 点开一件时一起来问, 一分钟内只问一次 */
+const details = new Map<string, { t: number; ask: Promise<any> }>()
+function detailOf(jar: Jar, no: string): Promise<any> {
+  const hit = details.get(no)
+  if (hit && Date.now() - hit.t < 60_000) return hit.ask
+  const ask = call(jar, `waybill/${no}/detail`)
+  details.set(no, { t: Date.now(), ask })
+  ask.catch(() => { details.delete(no) })
+  return ask
+}
 
 // ── 派件员 ──────────────────────────────────────────────
 const men = new Map<string, More>()
@@ -219,7 +248,7 @@ export async function sfMan(no: string): Promise<More> {
   const old = men.get(no)
   if (old) return old
   return withLogin(async jar => {
-    const emp = s((await call(jar, `waybill/${no}/detail`)).deliverEmpCode)
+    const emp = s((await detailOf(jar, no)).deliverEmpCode)
     if (!emp) { manShape = '运单里没有工号'; return {} }
     const r = await call(jar, 'general/emp/query', undefined, `&courierNo=${encodeURIComponent(emp)}&bno=${no}`), stars = Math.round(Number(r.grade)), tel = s(r.telPhone)
     const pic = s(r.image)
@@ -232,41 +261,69 @@ export async function sfMan(no: string): Promise<More> {
 }
 
 // ── 路线 ────────────────────────────────────────────────
-/** 官网地图用百度的坐标, 苹果地图用国测局的 */
-export function fromBaidu(lng: number, lat: number): Point {
-  const k = Math.PI * 3000 / 180, x = lng - 0.0065, y = lat - 0.006, z = Math.sqrt(x * x + y * y) - 0.00002 * Math.sin(y * k), a = Math.atan2(y, x) - 0.000003 * Math.cos(x * k)
-  return { longitude: z * Math.cos(a), latitude: z * Math.sin(a) }
-}
-/** 顺丰官网运单地图的两个接口, 由官网自己的代码签名和发送: 每个网点的坐标, 和走过的路线、车现在的位置 */
-const askMap = (no: string, zones: string[], time: number, end?: Point) => `
+type Place = { city: string; address: string }
+/** 顺丰官网运单地图用的接口, 都由官网自己的代码签名和发送, 做法和官网运单详情页一样:
+ * 先问经过哪些网点 (让页面自己问, 和下面几样在一起). 起点终点先用运单上的地址查坐标, 查不到用头尾两个网点, 再问路线和车现在的位置.
+ * 坐过飞机的 (105、88 是起飞) 和退回的, 官网也不画公路, 只连网点.
+ * 路线是顺丰按「起点 → 最后扫描的网点 → 终点」给的公路, 2026-12-29 用编造的单号问也有, 所以不能说成一定走过 */
+const askMap = (no: string, back: boolean, from: Place, to: Place) => `
   if (window.__sfmap !== undefined) return window.__sfmap
-  var name = Object.keys(window).find(function(k){ return /webpackJsonp/i.test(k) }), need, api
+  var name = Object.keys(window).find(function(k){ return /webpackJsonp/i.test(k) }), need = window.__sfneed, api
   if (!name) return ''
-  window[name].push([['express'], { express: function(m, e, r){ need = r } }, [['express']]])
+  // 同一个编号只会执行一次, 所以拿到的要留着. 官网的脚本一个个来, 第一次问时接口可能还没到
+  if (!need) window[name].push([['express'], { express: function(m, e, r){ need = window.__sfneed = r } }, [['express']]])
   if (!need) return ''
-  Object.keys(need.c).some(function(id){ var e = need.c[id].exports; return e && typeof e === 'object' && Object.keys(e).some(function(k){ try { if (e[k] && e[k].queryRPDetail && e[k].getGeneralNetworkStore) api = e[k] } catch (x) {} return api }) })
+  Object.keys(need.c).some(function(id){ var e = need.c[id].exports; return e && typeof e === 'object' && Object.keys(e).some(function(k){ try { if (e[k] && e[k].queryRPDetail && e[k].queryRoutesSearch && e[k].getGeneralNetworkStore) api = e[k] } catch (x) {} return api }) })
   if (!api) return ''
+  // 查地址坐标的那段来得晚一点, 等三秒还没有就不用它
+  var geoId = Object.keys(need.m).find(function(id){ return String(need.m[id]).indexOf('/geo/api') > 0 }), geo
+  if (!geoId && (window.__sfwait = (window.__sfwait || 0) + 1) < 10) return ''
+  if (geoId) { var all = need(geoId); geo = Object.keys(all).map(function(k){ return all[k] }).find(function(f){ return typeof f === 'function' && /match_level/.test(String(f)) }) }
   window.__sfmap = ''
   ;(async function(){
-    var zones = ${JSON.stringify(zones)}, end = ${JSON.stringify(end ?? null)}, r = await api.getGeneralNetworkStore(zones.join(',')), spots = r && r.result || [], at = function(z){ return spots.find(function(s){ return s.geometryCode === z }) }, a = at(zones[0]), b = at(zones[zones.length - 1]), to = end || b, way = null
-    if (a && to) way = await api.queryRPDetail({ waybillNo: ${JSON.stringify(no)}, originX: a.longitude, originY: a.latitude, destX: to.longitude, destY: to.latitude, opt: 1, coordinateType: 2, barScanX: b ? b.longitude : null, barScanY: b ? b.latitude : null, barScanTm: ${time || null}, barScanDeptCode: zones[zones.length - 1], count: 500 })
-    return { code: r && r.code, spots: spots, wayCode: way && way.code, coords: way && way.result && way.result.coords, car: way && way.result && way.result.carPosition }
+    var found = await api.queryRoutesSearch({ waybillNos: [${JSON.stringify(no)}] }), all = found && found.result || {}, when = function(x){ var t = String(x.scanDateTime); return /^\\d{13}$/.test(t) ? Number(t) : new Date(t.replace(/-/g, '/')).getTime() }
+    var routes = ((all.waybillRoutes || [])[0] || {}).routes || [], many = function(k){ return (all[k] || []).length }
+    routes = routes.slice().sort(function(a, b){ return when(a) - when(b) })
+    var zones = routes.map(function(x){ return x.zoneCode }).filter(function(z, i, list){ return z && z !== list[i - 1] }), road = !${back} && !routes.some(function(x){ return /^(105|88)$/.test(x.opCode) })
+    if (!zones.length) return { zones: zones, why: (found && found.code) + ' ' + (found && found.message || '') + ', 物流 ' + routes.length + ' 条, 查不到 ' + many('invalidWaybillNos') + ', 要验证手机号 ' + many('unauthorizedWaybillNos') + ', 查得太多 ' + many('restrictedWaybillNos') }
+    var time = Math.floor(when(routes[routes.length - 1]) / 1000), find = function(p){ return road && geo && p.address ? geo(p).then(function(g){ return g && g.lng && g.lat ? { longitude: g.lng, latitude: g.lat } : null }, function(){ return null }) : null }
+    var got = await Promise.all([api.getGeneralNetworkStore(zones.join(',')), find(${JSON.stringify(from)}), find(${JSON.stringify(to)})]), r = got[0], spots = r && r.result || [], at = function(z){ return spots.find(function(s){ return s.geometryCode === z }) }
+    var b = at(zones[zones.length - 1]), start = got[1] || at(zones[0]), end = got[2] || b, way = null
+    if (road && start && end) way = await api.queryRPDetail({ waybillNo: ${JSON.stringify(no)}, originX: start.longitude, originY: start.latitude, destX: end.longitude, destY: end.latitude, opt: 1, coordinateType: 2, barScanX: b ? b.longitude : null, barScanY: b ? b.latitude : null, barScanTm: time || null, barScanDeptCode: zones[zones.length - 1], count: 500 })
+    return { zones: zones, road: road, code: r && r.code, spots: spots, start: start, end: end, known: [!!got[1], !!got[2]], wayCode: way && way.code, coords: way && way.result && way.result.coords, car: way && way.result && way.result.carPosition, src: way && way.result && way.result.src }
   })().catch(function(e){ return { error: String(e) } }).then(function(x){ window.__sfmap = JSON.stringify(x) })
   return ''`
 
-/** coords 是整条路线, car 是车现在的位置. 没有路线时按顺序连顺丰的网点, 和官网一样 */
+const num = (v: any) => Number(v) || 0
+/** 路线、网点和地址查到的都是国测局坐标, 和苹果地图一样, 不用换 */
+const spotOf = (p: any): Point[] => num(p?.latitude) && num(p?.longitude) ? [{ latitude: num(p.latitude), longitude: num(p.longitude) }] : []
+const lineOf = (r: any): Point[] => (Array.isArray(r?.coords) ? r.coords : []).flatMap((p: any) => spotOf({ longitude: p?.[0], latitude: p?.[1] }))
+/** 一个点离这条线多少米 */
+export function metersTo(line: Point[], q: Point): number {
+  const k = Math.cos(q.latitude * Math.PI / 180), at = line.map(p => [(p.longitude - q.longitude) * k * 111_000, (p.latitude - q.latitude) * 111_000])
+  return Math.round(Math.min(...at.map(([x, y], i) => {
+    const [a, b] = at[i - 1] ?? [x, y], dx = x - a, dy = y - b, t = Math.max(0, Math.min(1, -(a * dx + b * dy) / (dx * dx + dy * dy || 1)))
+    return Math.hypot(a + t * dx, b + t * dy)
+  })))
+}
+/** coords 是整条路线, car 是车现在的位置, 纬度在前. 头尾接上起点终点. 没有路线时按顺序连顺丰的网点, 和官网一样 */
 export function sfTrackOf(r: any, zones: string[], done: boolean): Track | undefined {
-  const num = (v: any) => Number(v) || 0
-  const line = (Array.isArray(r?.coords) ? r.coords : []).map((p: any) => [num(p?.[0]), num(p?.[1])]).filter((p: number[]) => p[0] && p[1]), car = [num(r?.car?.[1]), num(r?.car?.[0])]
-  if (line.length > 1 && (done || (car[0] && car[1]))) {
-    const all: Point[] = line.map((p: number[]) => fromBaidu(p[0], p[1]))
-    if (done) return { path: all, ahead: [], here: all[all.length - 1], live: false, note: '顺丰给出的路线' }
+  const line = lineOf(r), here = spotOf({ latitude: r?.car?.[0], longitude: r?.car?.[1] })[0], start = spotOf(r?.start), end = spotOf(r?.end)
+  if (line.length > 1 && done) { const path = [...start, ...line, ...end]; return { path, ahead: [], here: path[path.length - 1], live: false, note: '顺丰给出的路线' } }
+  if (line.length > 1 && here) {
     // 车的位置一般就是路线上的一个点, 对不上时用最近的
-    const far = (p: number[]) => (p[0] - car[0]) ** 2 + (p[1] - car[1]) ** 2, cut = line.reduce((best: number, p: number[], i: number) => far(p) < far(line[best]) ? i : best, 0), here = fromBaidu(car[0], car[1])
-    return { path: [...all.slice(0, cut + 1), here], ahead: [here, ...all.slice(cut + 1)], here, live: false, note: '顺丰给出的路线和车辆位置 · 下拉更新' }
+    const far = (p: Point) => (p.longitude - here.longitude) ** 2 + (p.latitude - here.latitude) ** 2, cut = line.reduce((best, p, i) => far(p) < far(line[best]) ? i : best, 0)
+    return { path: [...start, ...line.slice(0, cut + 1), here], ahead: [here, ...line.slice(cut + 1), ...end], here, live: false, note: '顺丰给出的路线和车辆位置 · 下拉更新' }
   }
-  const spots: any[] = Array.isArray(r?.spots) ? r.spots : [], path: Point[] = zones.map(z => spots.find(s => s?.geometryCode === z)).map(s => ({ latitude: num(s?.latitude), longitude: num(s?.longitude) })).filter(p => p.latitude && p.longitude)
+  const spots: any[] = Array.isArray(r?.spots) ? r.spots : [], path = zones.flatMap(z => spotOf(spots.find(s => s?.geometryCode === z)))
   return path.length ? { path, ahead: [], here: path[path.length - 1], live: false, note: '按经过的顺丰网点连线' } : undefined
+}
+/** 排查用: 坐标对不对 (路线该从起点开始), 是不是真走过的路 (经过的网点该在路线上) */
+function checkLine(r: any, zones: string[]): string {
+  const line = lineOf(r), start = spotOf(r?.start)[0]
+  if (!line.length || !start) return ''
+  const spots = [...new Set(zones)].flatMap(z => spotOf((Array.isArray(r.spots) ? r.spots : []).find((x: any) => x?.geometryCode === z)))
+  return `, 离起点 ${metersTo(line, start)} 米, 经过的网点 ${spots.length} 个里 ${spots.filter(p => metersTo(line, p) < 3000).length} 个在路线 3 公里内, 来源 ${s(r.src) || '没写'}`
 }
 
 const tracks = new Map<string, { t: number; data?: Track }>()
@@ -276,38 +333,38 @@ export async function sfTrack(no: string, done: boolean, force = false): Promise
   const hit = tracks.get(no)
   if (hit && Date.now() - hit.t < (force ? 60_000 : 15 * 60_000)) return hit.data
   const data = await withLogin(async jar => {
-    const bill = (await call(jar, `waybillRoute/${no}/routes`)).routes?.[0], routes: any[] = [...(Array.isArray(bill?.routes) ? bill.routes : [])].sort((a, b) => stamp(a?.scanDateTime) < stamp(b?.scanDateTime) ? -1 : 1)
-    const zones = routes.map(x => s(x?.zoneCode)).filter((z, i, all) => z && z !== all[i - 1])
-    if (!zones.length) { mapNote = '物流里没有网点编号'; return undefined }
-    const city = cityNamed(s(bill.destinationOld) || s(bill.destination)), end = done || !city ? undefined : (await locate([{ name: city, address: city }]))[0]
-    const time = Math.floor(new Date(stamp(routes[routes.length - 1].scanDateTime).replace(/-/g, '/')).getTime() / 1000)
-    const web = officialPage()
+    const bill = await detailOf(jar, no).catch(e => { if (e instanceof ParcelError && e.kind === 'login') throw e; return {} })
+    const web = officialPage(), since = Date.now(), script = askMap(no, sfParcels().find(x => x.no === no)?.status === '已退回', { city: s(bill.sourceCityName), address: s(bill.consignorAddr) }, { city: s(bill.destCityName), address: s(bill.addresseeAddr) })
     try {
       await seed(web, jar)
       web.loadURL(`${SITE}/chn/sc/waybill/list`)
       let text = ''
-      for (let i = 0; i < 60 && !text; i++) { await new Promise<void>(ok => { setTimeout(ok, 300) }); text = s(await web.evaluateJavaScript<any>(askMap(no, zones, time, end && { latitude: end.latitude, longitude: end.longitude })).catch(() => '')) }
-      const r = text ? JSON.parse(text) : null, track = sfTrackOf(r, zones, done)
-      mapNote = r ? `网点 ${zones.length} 个, 有坐标 ${r.spots?.length ?? 0} (${r.code}), 路线 ${r.coords?.length ?? 0} 点 (${r.wayCode}), 车 ${r.car ? '有' : '没有'}${r.error ? `, ${String(r.error).slice(0, 60)}` : ''}` : '官网没回应'
+      for (let i = 0; i < 60 && !text; i++) { await new Promise<void>(ok => { setTimeout(ok, 300) }); text = s(await web.evaluateJavaScript<any>(script).catch(() => '')) }
+      const r = text ? JSON.parse(text) : null, zones: string[] = r?.zones ?? [], track = sfTrackOf(r, zones, done)
+      mapNote = `${r?.why ? `官网没给网点 (${hide(r.why)})` : r ? `网点 ${zones.length} 个, 有坐标 ${r.spots?.length ?? 0} (${r.code}), ${r.road ? `起点用${r.known?.[0] ? '地址' : '网点'}, 终点用${r.known?.[1] ? '地址' : '网点'}, 路线 ${r.coords?.length ?? 0} 点 (${r.wayCode}), 车 ${r.car?.[0] ? '有' : '没有'}${checkLine(r, zones)}` : '坐过飞机或退回的, 不问路线'}${r.error ? `, ${hide(String(r.error)).slice(0, 60)}` : ''}` : '官网没回应'}, ${((Date.now() - since) / 1000).toFixed(1)} 秒`
+      log(`顺丰路线: ${mapNote}`)
       return track
     } finally { web.dispose() }
-  })
-  if (data || mapNote !== '官网没回应') tracks.set(no, { t: Date.now(), data })          // 没回应的下次再试
+  }).catch(e => { log(`顺丰路线: 没问成, ${(e as Error).message}`); throw e })
+  if (data || !mapNote.startsWith('官网没回应')) tracks.set(no, { t: Date.now(), data })          // 没回应的下次再试
   return data
 }
 
-/** 自己加的顺丰单号, 问顺丰. 没登录、问不到时是 null */
-export async function sfOwn(no: string): Promise<Trace | null> {
-  if (!/^SF/i.test(no) || sfState() !== 'ok') return null
-  const steps = await withLogin(jar => routesOf(jar, [no])).then(m => m.get(no.toUpperCase()) ?? [], () => [] as Step[])
-  return steps.length ? { company: '顺丰速运', group: 'moving', status: steps[0].status, steps } : null
+/** 自己加的顺丰单号, 问顺丰. 不给物流的说明为什么, 问不到时是 null */
+export async function sfOwn(no: string, tail = ''): Promise<Trace | Lock | null> {
+  if (!/^SF/i.test(no)) return null
+  if (sfState() !== 'ok') return 'login'
+  try {
+    const { routes, lock } = await withLogin(jar => routesOf(jar, [no], tail)), steps = routes.get(no.toUpperCase()) ?? []
+    return steps.length ? { company: '顺丰速运', group: 'moving', status: steps[0].status, steps } : lock ?? null
+  } catch (e) { return e instanceof ParcelError && e.kind === 'login' ? 'login' : null }
 }
 
 const note = (from: string, steps: Step[]) => { seen = `路线: ${from}给了 ${steps.length} 条, 认出城市 ${steps.filter(x => x.city || cityIn(x.text)).length} 条` }
 /** 先问菜鸟 (带城市, 能画路线), 问不到再问顺丰 */
 export async function sfTrace(x: Parcel, force = false): Promise<Trace> {
   try { const t = await loadTrace(x.no, force); if (t.steps.length) { note('菜鸟', t.steps); return t } } catch { /* 再问顺丰 */ }
-  const steps = (await withLogin(jar => routesOf(jar, [x.no]))).get(x.no) ?? []
+  const steps = (await withLogin(jar => routesOf(jar, [x.no]))).routes.get(x.no) ?? []
   note('顺丰', steps)
   return { company: x.company, group: x.group, status: x.status, steps }
 }

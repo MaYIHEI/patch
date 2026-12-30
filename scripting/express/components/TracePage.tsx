@@ -1,26 +1,28 @@
 // 物流详情. 有路线才有地图, 派送时才有快递员, 没有的不占地方
-import { Button, Circle, HStack, Image, Map, MapPolyline, Marker, Menu, Navigation, NavigationLink, ProgressView, Rectangle, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useState } from 'scripting'
+import { Annotation, Button, Circle, HStack, Image, Map, MapPolyline, Marker, Menu, Navigation, NavigationLink, ProgressView, Rectangle, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useRef, useState } from 'scripting'
 import { BRANDS } from '../accounts'
 import { FONT, GAP, MOTION } from '../design'
 import { changed as tell, toError } from '../feed'
 import type { Source } from '../feed'
 import { refreshWidgetDataCacheFromStore } from '../dataStore'
-import { ACCENT, Backdrop, Card, Chevron, Fit, Rule, SIDE, Soft, Title } from '../kit'
-import { allItems, follow, keyOf, markOf, noTrace, setMark, stage, stay, timeMs } from '../parcels'
+import { ACCENT, Backdrop, Card, Chevron, Fit, Fix, Rule, SIDE, Soft, Title } from '../kit'
+import { allItems, follow, fromTrace, keyOf, markOf, noTrace, setMark, stage, stay, timeMs } from '../parcels'
 import type { Item } from '../parcels'
 import { personOf } from '../people'
 import { briefOrder, detailOf, hasOrder, loadOrder, seenOrder } from '../order'
-import { citiesOf, regionOf } from '../route'
+import { sketchOf } from '../roads'
+import { around, citiesOf, regionOf } from '../route'
 import { dyParcels, dyTrace } from '../douyin'
 import { stationOf } from '../stations'
-import { sfMan, sfParcels, sfTrace, sfTrack } from '../sf'
-import { SHOP_IDS, catchUp, hide, jdMan, jdMore, jdPhoto, orderPage, pickCode, seenTrace, shopParcels, shopTrace, stationIn, stationsRead } from '../shops'
+import { sfKeep, sfMan, sfParcels, sfTrace, sfTrack } from '../sf'
+import { SHOP_IDS, catchUp, hide, jdMan, jdMore, jdPhoto, keepOpened, orderPage, pickCode, seenTrace, shopParcels, shopTrace, stationIn, stationsRead } from '../shops'
 import { isStore } from '../stores'
 import { UNSENT, delivering, loadTrace, manIn, postOf } from '../taobao'
-import type { Pack, Parcel, ParcelError, Step, Trace, Track } from '../taobao'
+import type { Lock, Pack, Parcel, ParcelError, Step, Trace, Track } from '../taobao'
 import { OrderPage } from './OrderPage'
 import { dayOf, guessOf, momentOf, openNow, plain } from '../words'
 import { whereOf } from '../tiles'
+import { CodeBox } from './CodeBox'
 import { Picture, Progress, copy, putBack, showCodes, take, writeNote } from './Looks'
 import { openInPage } from './Official'
 import { openSignIn } from './SiteLogin'
@@ -28,21 +30,33 @@ import { Trouble } from './Trouble'
 import { unlock } from './Unlock'
 import { callUp, goTo } from './go'
 
-/** 平台给的真实路线. 灰线是还没走的. 页面推完再画地图, 不然推的时候会卡 */
-function Road(props: { track: Track; low: boolean }) {
-  const { path, ahead, here, live } = props.track, line = { lineWidth: 5, lineCap: 'round', lineJoin: 'round' } as const, tall = props.low ? 300 : 400
+const LIFT = 300          // 地图往屏幕上边外多画的一截, 下拉时露出来的是地图, 不是空白
+/** 平台给的真实路线, 或者按城市查的示意路线. 灰线是还没走的. 页面推完再画地图, 不然推的时候会卡.
+ * 示意路线把现在这站放正中, 派送和签收了的只看这个城市 */
+function Road(props: { track: Track; low: boolean; at?: '派送中' | '已签收' }) {
+  const { path, ahead, here, live, sketch } = props.track, cities = sketch?.cities ?? [], now = cities.findIndex(c => c === here), stop = cities[now]?.name, state = live ? undefined : props.at, line = { lineWidth: 5, lineCap: 'round', lineJoin: 'round' } as const, tall = (props.low ? 300 : 400) + LIFT
   // 有实时位置时只看现在到终点这一段, 不然离得太远看不清
   const seen = live && ahead.length ? [here, ...ahead] : [...path, ...ahead, here]
+  const region = sketch ? around(here, [cities[now - 1], cities[now + 1]].filter(Boolean), !!state) : regionOf(seen, 0.02)
   const [ready, setReady] = useState(false)
   useEffect(() => { const t = setTimeout(() => withAnimation(MOTION.fade(), () => setReady(true)), 450); return () => clearTimeout(t) }, [])
-  if (!ready) return <Rectangle fill="secondarySystemBackground" frame={{ height: tall }} />
+  if (!ready) return <Rectangle fill="secondarySystemBackground" frame={{ height: tall }} padding={{ top: -LIFT }} />
   return (
-    <Map key={`${here.latitude},${here.longitude}`} transition={Transition.opacity()} initialCameraPosition={MapCameraPosition.region(regionOf(seen, 0.02))} mapStyle={{ style: 'standard', elevation: 'flat' }} frame={{ height: tall }}>
+    <Map key={`${here.latitude},${here.longitude},${!!sketch && !!state}`} transition={Transition.opacity()} initialCameraPosition={MapCameraPosition.region(region)} mapStyle={{ style: 'standard', elevation: 'flat' }} safeAreaPadding={{ top: LIFT, bottom: 44 }} frame={{ height: tall }} padding={{ top: -LIFT }}>
       {ahead.length > 1 ? <MapPolyline coordinates={ahead} strokeColor="systemGray" strokeStyle={line} /> : null}
-      {path.length > 1 ? <MapPolyline coordinates={path} strokeColor={ACCENT} strokeStyle={line} /> : null}
-      <Marker title={live ? '现在在这' : '最近到这'} coordinate={here} systemImage="truck.box.fill" tint={ACCENT} />
+      {[path, ...(sketch?.roads ?? [])].map((p, i) => p.length > 1 ? <MapPolyline key={`road${i}`} coordinates={p} strokeColor={ACCENT} strokeStyle={line} /> : null)}
+      {cities.map((c, i) => c.name === stop ? null : <Annotation key={`city${i}`} title={c.name} coordinate={{ latitude: c.latitude, longitude: c.longitude }}><Circle fill="white" frame={{ width: 11, height: 11 }} overlay={<Circle stroke={{ shapeStyle: 'systemGray', strokeStyle: { lineWidth: 3 } }} />} /></Annotation>)}
+      <Marker title={state ?? (live ? '现在在这' : stop ? `最近到${stop}` : '最近到这')} coordinate={here} systemImage={state === '已签收' ? 'checkmark' : 'truck.box.fill'} tint={state === '已签收' ? 'systemGreen' : ACCENT} />
     </Map>
   )
+}
+
+type Turning = { pull: boolean; read: boolean; draw: (on: boolean) => void }
+/** 有地图时系统的刷新圈被地图挡住, 自己在地图上画一个. 单独一块, 出现和消失时不用重画整页 */
+function Turn(props: { turning: Turning }) {
+  const [on, setOn] = useState(false)
+  props.turning.draw = now => { if (now !== on) withAnimation(MOTION.fade(), () => setOn(now)) }
+  return on ? <ProgressView frame={{ width: 40, height: 40 }} background={{ style: 'regularMaterial', shape: 'circle' }} padding={{ top: 8 }} transition={Transition.scale(0.5).combined(Transition.opacity())} accessibilityLabel="正在更新" /> : null
 }
 
 /** 快递员: 照片、评分、手上还剩几件. 签收以后也显示 */
@@ -122,6 +136,33 @@ function Fact(props: { name: string; text: string; icon?: string; act?: () => vo
 /** 几块东西放一张卡, 中间加线. 没有的跳过 */
 const Stack = (props: { all: any[] }) => <Card inner={0}>{props.all.filter(Boolean).flatMap((v, i) => i ? [<Rule key={`rule${i}`} left={14} />, v] : [v])}</Card>
 
+/** 没记在自己顺丰账号下的件: 填手机号后四位, 填满就查 */
+function Tail(props: { bad: boolean; ask: (tail: string) => Promise<void> }) {
+  const [code, setCode] = useState(''), [asking, setAsking] = useState(false), bad = props.bad && !code
+  const type = async (v: string) => {
+    if (asking) return
+    setCode(v)
+    if (v.length < 4) return
+    setAsking(true)
+    await props.ask(v)
+    setCode('')
+    setAsking(false)
+  }
+  return (
+    <Card inner={22}>
+      <VStack spacing={18} frame={{ maxWidth: 'infinity' }}>
+        <VStack spacing={6}>
+          <Text font={FONT.big} fontWeight="bold">手机号后四位</Text>
+          <Text font={FONT.text} foregroundStyle="secondaryLabel" multilineTextAlignment="center" fixedSize={{ horizontal: false, vertical: true }}>收件人或寄件人的都行，顺丰对上了才给物流</Text>
+        </VStack>
+        <VStack frame={{ maxWidth: 264 }}><CodeBox name="手机号后四位" len={4} value={code} onChanged={type} bad={bad} /></VStack>
+        {asking ? <HStack spacing={8} frame={{ minHeight: 34 }}><ProgressView controlSize="small" /><Text font={FONT.label} foregroundStyle="secondaryLabel">正在查…</Text></HStack>
+          : <Text font={FONT.label} foregroundStyle={bad ? 'systemRed' : 'secondaryLabel'} multilineTextAlignment="center" fixedSize={{ horizontal: false, vertical: true }} frame={{ minHeight: 34 }}>{bad ? '没对上，换另一方的号码再试' : '网购的件可能要填平台给的隐私号后四位'}</Text>}
+      </VStack>
+    </Card>
+  )
+}
+
 /** id 是 keyOf 的编号; 手动查单号时就是运单号 */
 export function TracePage(props: { id: string; item?: Item }) {
   const id = props.id
@@ -133,8 +174,10 @@ export function TracePage(props: { id: string; item?: Item }) {
   const [copied, setCopied] = useState(false)
   const [opening, setOpening] = useState(false)
   const [pack, setPack] = useState<number | null>(null)
+  const [sketch, setSketch] = useState<Track>()
   const [road, setRoad] = useState<'reading' | 'failed' | null>(null)
   const [mark, setLocal] = useState(() => markOf(id))
+  const sf4 = useRef<{ tail?: string }>({ tail: mark.tail }).current          // 查别人的顺丰件用的手机号后四位
   const shop = SHOP_IDS.find(s => x?.order && s === x.shop) ?? null, no = x ? x.no : id, dy = x?.shop === 'dy'
 
   const bought = () => [...shopParcels(), ...dyParcels()]
@@ -160,31 +203,45 @@ export function TracePage(props: { id: string; item?: Item }) {
     // 京东的订单信息要读几秒, 和物流一起开始读, 点进去就有
     if (own?.shop === 'jd' && hasOrder(own)) loadOrder(own).catch(() => { /* 点进去时会再读 */ })
     try {
-      const ask = (now: boolean) => own ? ofShop(own) : x?.shop === 'sf' ? sfTrace(x, now) : noTrace(no, now)
+      const ask = (now: boolean) => own ? ofShop(own) : x?.shop === 'sf' ? sfTrace(x, now) : noTrace(no, now, sf4.tail)
       let got = await ask(force)
       // 十几分钟内查过的会直接拿来用, 列表里已经有更新的就真的再问一次
       if (!own && !force && x?.last && (x.time ? catchUp(got, x) !== got : x.group === 'moving' && !got.steps.some(p => hide(p.text) === hide(x.last!)))) got = await ask(true).catch(() => got)
       const t = catchUp(got, find())
-      setData(old => t.steps.length || !old?.steps.length ? t : { ...t, ...old })          // 这次没查到的, 原来显示的留着
-      if (own) changed()
+      if (t.lock === 'wrong') sf4.tail = undefined          // 下拉时别拿错的再问
+      const mine = !!t.steps.length && markOf(id).follow && !markOf(id).picked          // 自己标了已收到的不存, 不然放不回来
+      if (mine) setMark(id, { seen: fromTrace(no, t), ...(sf4.tail ? { tail: sf4.tail } : {}) })
+      // 这次没查到的, 原来显示的留着. 路线后到, 先留着原来的, 不然地图会没了又出来
+      setData(old => ({ ...t, ...(t.steps.length ? {} : old?.steps.length ? old : {}), track: t.track ?? old?.track }))
+      let man = false
+      const kept = [!own && keepOpened(no, t), sfKeep(no, t.steps)].some(Boolean)
+      if (own || mine || kept) changed()
       // 时间线先显示, 要在后台打开官网才有的后到
-      const more = own?.shop === 'jd' ? jdMore(own).then(m => { if (m) { setData(d => d && { ...d, ...m, track: d.track ?? m.track }); changed() } }) : undefined
+      const more = own?.shop === 'jd' ? jdMore(own).then(m => { if (m) { setData(d => d && { ...d, ...m, track: man ? d.track : m.track ?? d.track }); changed() } return m?.track }) : undefined
       // 商城的运单号可能是刚查到的
       const code = (own && bought().find(q => q.order === own.order && !own.part)?.no) || no, inSf = sfParcels().some(q => q.no === code)
       if (t.group !== 'moving' || (t.steps.length && stage({ group: t.group, status: t.status, last: t.steps[0].text }) === 4)) (inSf ? sfMan(code) : jdMan(code)).then(m => { if (m) setData(d => d && { ...d, ...m }) }).catch(e => console.error(e))
       // 物流里没写电话时, 看菜鸟有没有单独给
       if (no && !t.post && !t.tel && t.steps.length) postOf(no).then(post => { if (post) setData(d => d && { ...d, post }) }).catch(e => console.error(e))
-      if (!t.track && inSf) { setRoad('reading'); sfTrack(code, t.group === 'done', force).then(track => { if (track) setData(d => d && (d.track?.live ? d : { ...d, track })); setRoad(null) }).catch(e => { console.error(e); setRoad('failed') }) }
+      /** 这次没再给的实时位置不能接着写「现在在这」, 路线可以留着 */
+      const still = (old?: Track) => old?.live ? undefined : old
+      // 官方没给路线的才画示意路线, 官方的后到也会换成官方的. 待取的不画
+      const guess = () => { if (t.group !== 'pickup' && x?.group !== 'pickup') sketchOf(t.steps).then(setSketch).catch(e => console.error(e)) }
+      if (!t.track && inSf) { setRoad('reading'); sfTrack(code, t.group === 'done', force).then(track => { if (!man) setData(d => d && { ...d, track: track ?? still(d.track) }); if (!track) guess(); setRoad(null) }).catch(e => { console.error(e); setRoad('failed'); guess() }) }
       // 京东快递的签收照片, 签收那条已经有照片的不用
       if (t.group === 'done' && t.steps.length && !t.steps[0].pics) jdPhoto(code).then(url => { if (url) setData(d => d && { ...d, steps: d.steps.map((p, i) => i ? p : { ...p, pics: [url] }) }) }).catch(e => console.error(e))
       // 派送中的再问一次快递员到哪了. 平台已经给了实时位置的不用
       if (no && !t.track?.live && t.group === 'moving' && t.steps.length && stage({ group: t.group, status: t.status, last: t.steps[0].text }) === 4) {
         const d = await delivering(no).catch(() => null)
+        man = !!d?.man
         if (d?.left || d?.man) setData(old => old && { ...old, left: d.left, track: d.man ? { path: old.track?.path ?? [], ahead: [], here: d.man, live: true, note: d.seenAt && `${d.seenAt.slice(5, 16)} 的位置` } : old.track })
       }
-      await more
+      // 地图慢的话让它自己读, 下拉不用等它
+      Promise.resolve(more).then(line => { if (!t.track && !line && !man && !inSf) { setData(d => d && { ...d, track: still(d.track) }); guess() } }).catch(e => setError(toError(e)))
     } catch (e) { setError(toError(e)) }
   }
+  const turning = useRef<Turning>({ pull: false, read: false, draw: () => {} }).current
+  const turn = (now: Partial<Turning>) => { Object.assign(turning, now); turning.draw(turning.pull || turning.read) }
   const again = (force = false) => { setBusy(true); return load(force).finally(() => setBusy(false)) }
   useEffect(() => { again() }, [])
   async function openPack(i: number, p: Pack) {
@@ -240,8 +297,13 @@ export function TracePage(props: { id: string; item?: Item }) {
   const waiting = !!x && now?.group === 'pickup', detail = detailOf(x, ownOf()), spot = data?.spot, code = x?.code ?? (waiting && x?.group !== 'pickup' && data ? pickCode(data.steps[0]?.text ?? '') : undefined), shown = x && { ...x, code }
   const used = now?.group === 'done' ? x?.code ?? x?.oldCode : undefined, goods = x?.goods ?? ownOf()?.brief?.goods
   const packs = data?.packages, list = (pack !== null && packs?.[pack]?.steps) || data?.steps || []
+  // 顺丰没给物流的, 说明为什么. 刚输的单号什么都还没有, 只显示这一张
+  const lock: Lock | undefined = list.length ? undefined : data?.lock, bare = !!lock && !x
+  const why = lock === 'need' || lock === 'wrong' ? <Tail bad={lock === 'wrong'} ask={tail => { sf4.tail = tail; return again(true) }} />
+    : lock === 'login' ? <Fix title="顺丰没登录" sub="顺丰的单号要登录顺丰才能查" button="去登录" act={() => { back(() => openSignIn('sf'))() }} />
+      : lock ? <Fix title="查得太频繁了" sub="顺丰让过一会儿再查" button="再试一次" act={() => { again(true) }} /> : null
   const back = (work: () => Promise<void>) => async () => { try { await work(); await again(true) } catch (e) { setError(toError(e)) } }
-  const pick = waiting && !!x, done = now?.group === 'done', where = now?.group === 'moving' ? whereOf({ no: no ?? '', company: data?.company ?? '', title: '', from: 'account', ...x, ...now, ...(data ? { steps: data.steps } : {}) }) : undefined, shop_ = openNow(hours ?? spot?.hours), track = pick ? undefined : data?.track, state = now?.status || x?.status || data?.status || (error ? '没查到' : '查询中…')
+  const pick = waiting && !!x, done = now?.group === 'done', where = now?.group === 'moving' ? whereOf({ no: no ?? '', company: data?.company ?? '', title: '', from: 'account', ...x, ...now, ...(data ? { steps: data.steps } : {}) }) : undefined, shop_ = openNow(hours ?? spot?.hours), track = pick ? undefined : data?.track ?? sketch, state = now?.status || x?.status || data?.status || (error || !busy ? '没查到' : '查询中…')
   const at = done ? x?.pickedAt ?? timeMs(newer ? data!.steps[0].time : x?.time) : undefined, stopName = place?.name || spot?.name || '', address = place?.address || x?.address || spot?.address
   const title = x ? plain(x.title) : no ? `尾号 ${no.slice(-4)}` : '', info = detail && (seenOrder(detail.key) ?? briefOrder(detail.x)), first = info?.goods[0], paid = info?.prices.find(([k]) => /实付|合计|总/.test(k))?.[1] ?? first?.price
   const big = pick ? code || '没给取件码' : done ? at ? `${dayOf(at)}${x?.picked ? x.code ? '取走' : '收到' : /签收/.test(state) ? '签收' : ''}` : state : where?.head ?? state
@@ -255,7 +317,7 @@ export function TracePage(props: { id: string; item?: Item }) {
   const fromDy = dy || (!shop && !!error && /^抖音/.test(error.message))
   const body = (
     <Fit><VStack alignment="leading" spacing={GAP} padding={{ horizontal: SIDE, top: 6, bottom: 30 }}>
-      <Card inner={18}>
+      {bare ? why : <Card inner={18}>
         <VStack alignment="leading" spacing={16}>
           <HStack spacing={12}>
             <VStack alignment="leading" spacing={3}>
@@ -278,7 +340,7 @@ export function TracePage(props: { id: string; item?: Item }) {
           </HStack> : null}
           {!done && data?.signPic ? <Soft icon="qrcode" name="看签收码图片" full act={() => look(data.signPic!)} /> : null}
         </VStack>
-      </Card>
+      </Card>}
       {who || man || data?.left || data?.face ? <Courier name={who} face={data?.face} stars={data?.stars} left={now?.group === 'moving' ? data?.left : undefined} tel={man} sign={done ? undefined : data?.sign} /> : !done && data?.sign ? <Card><HStack><Text font={FONT.text} foregroundStyle="secondaryLabel">收到货再告诉快递员</Text><Spacer /><Sign code={data.sign} /></HStack></Card> : null}
       {pick && (address || spot?.text || x.sms || x.box?.spot) ? <Stack all={[
         address ? <Fact key="address" name="地址" text={address} icon={goThere ? 'location' : undefined} act={goThere} /> : null,
@@ -290,8 +352,8 @@ export function TracePage(props: { id: string; item?: Item }) {
         onLogin={shop ? back(() => openSignIn(shop)) : fromDy ? back(() => openSignIn('dy')) : x?.shop === 'sf' ? back(() => openSignIn('sf')) : undefined} onVerify={shop && x ? () => openInPage(shop, '好了点右上角', orderPage(x)) : undefined} /> : null}
       {packs ? <Title text={`分成 ${packs.length} 个包裹`} /> : null}
       {packs ? <Stack all={packs.map((p, i) => { const row = <Piece key={String(i)} name={p.name || `包裹 ${i + 1}`} sub={[p.status, p.text, (p.steps || p.no) && (pack === i ? '下面是这个包裹的物流' : '点一下看它的物流')].filter(Boolean).join('\n')} pic={p.pic} />; return p.steps || p.no ? <Button key={String(i)} buttonStyle="plain" action={() => { openPack(i, p) }}>{row}</Button> : row })} /> : null}
-      <HStack padding={{ horizontal: 4, top: 10 }} spacing={8}><Text font={FONT.big} fontWeight="bold" lineLimit={1}>{pack !== null && packs?.[pack]?.steps ? `${packs[pack].name || `包裹 ${pack + 1}`}的物流` : '物流动态'}</Text>{busy && data?.steps.length ? <ProgressView controlSize="mini" /> : null}<Spacer /><Text font={FONT.label} foregroundStyle="secondaryLabel" lineLimit={1}>{no ? data?.company ?? x?.company ?? '' : ''}</Text></HStack>
-      {list.length ? <Steps key={String(pack)} steps={list} /> : <Card inner={18}>{busy && !error ? <HStack spacing={10}><ProgressView /><Text font={FONT.text} foregroundStyle="secondaryLabel">正在读物流…</Text></HStack>
+      {bare ? null : <HStack padding={{ horizontal: 4, top: 10 }} spacing={8}><Text font={FONT.big} fontWeight="bold" lineLimit={1}>{pack !== null && packs?.[pack]?.steps ? `${packs[pack].name || `包裹 ${pack + 1}`}的物流` : '物流动态'}</Text>{busy && data?.steps.length ? <ProgressView controlSize="mini" /> : null}<Spacer /><Text font={FONT.label} foregroundStyle="secondaryLabel" lineLimit={1}>{no ? data?.company ?? x?.company ?? '' : ''}</Text></HStack>}
+      {list.length ? <Steps key={String(pack)} steps={list} /> : lock ? bare ? null : why : <Card inner={18}>{busy && !error ? <HStack spacing={10}><ProgressView /><Text font={FONT.text} foregroundStyle="secondaryLabel">正在读物流…</Text></HStack>
         : <Text font={FONT.text} foregroundStyle="secondaryLabel" fixedSize={{ horizontal: false, vertical: true }}>{x && now?.group === 'moving' && UNSENT.test(now.status) ? '还没发货，发货后这里会显示物流。' : shop || dy ? '平台还没有这件的物流，下拉再查一次。' : '还没有物流信息。可能还没揽收，也可能单号不对。'}</Text>}</Card>}
       <Title text={detail ? '订单' : '包裹'} more={info?.shop || (x && x.from !== 'follow' ? x.shop ? BRANDS[x.shop as Source].name : x.from === 'account' ? '淘宝和菜鸟' : '' : '')} />
       <Stack all={[
@@ -305,12 +367,12 @@ export function TracePage(props: { id: string; item?: Item }) {
         done && used ? <Fact key="used" name="取件码" text={`${used}（用过了）`} /> : null,
         mark.note ? <Fact key="note" name="备注" text={mark.note} icon="square.and.pencil" act={editNote} /> : null,
       ]} />
-      {x && x.from !== 'account' && !mark.follow || !x ? <Soft icon="star" name="关注，一直更新它" full main={!x} disabled={!data?.steps.length} act={() => { if (data) { follow(no, data); HapticFeedback.notificationSuccess(); changed() } }} /> : null}
+      {bare ? null : x && x.from !== 'account' && !mark.follow || !x ? <Soft icon="star" name="关注，一直更新它" full main={!x} disabled={!data?.steps.length} act={() => { if (data) { follow(no, data, sf4.tail); HapticFeedback.notificationSuccess(); changed() } }} /> : null}
       {x?.picked ? <Soft icon="arrow.uturn.backward" name="还没取，放回去" full act={async () => { await putBack(x); changed() }} /> : x && !done ? <Soft icon="checkmark" name={pick ? '已取走' : '已收到'} full act={takeIt} /> : null}
     </VStack></Fit>
   )
   return (
-    <ZStack navigationTitle={track ? '' : x ? mark.note || title : '查单号'} navigationBarTitleDisplayMode="inline" toolbarVisibility="visible" toolbar={{ topBarTrailing: <Menu label={<Image systemName="ellipsis" />}>
+    <ZStack alignment="top" navigationTitle={track ? '' : x ? mark.note || title : '查单号'} navigationBarTitleDisplayMode="inline" toolbarVisibility="visible" toolbar={{ topBarTrailing: <Menu label={<Image systemName="ellipsis" />}>
       <Button title="写备注" systemImage="square.and.pencil" action={editNote} />
       {pick && code && mark.typed ? <Button title="改取件码" systemImage="number" action={typeCode} /> : null}
       {phone ? <Button title="联系快递客服" systemImage="headphones" action={() => callUp(phone)} /> : null}
@@ -318,9 +380,12 @@ export function TracePage(props: { id: string; item?: Item }) {
       {mark.follow ? <Button title="不再关注" systemImage="star.slash" action={() => { setMark(no, { follow: false }); changed() }} /> : null}
     </Menu> }}>
       <Backdrop />
-      <ScrollView scrollIndicator="hidden" refreshable={() => again(true)} ignoresSafeArea={track ? { edges: 'top' } : undefined}>
-        <VStack spacing={track ? -44 : 0}>{track ? <Road track={track} low={!!done} /> : null}{body}</VStack>
+      <ScrollView scrollIndicator="hidden" refreshable={() => { turn({ read: true }); return again(true).finally(() => turn({ read: false })) }} ignoresSafeArea={track ? { edges: 'top' } : undefined}
+        onScrollGeometryChange={{ of: 'geometry', onChanged: (_, g) => { const pull = g.contentOffset.y + g.contentInsets.top < -24; if (pull !== turning.pull) turn({ pull }) } }}>
+        {/* 宽度定死: 三倍屏上几段字宽加起来会多出一点点零头, 系统就当内容比屏幕宽, 整页能左右拖 */}
+        <VStack spacing={track ? -44 : 0} frame={{ minWidth: 0, maxWidth: 'infinity' }}>{track ? <Road track={track} low={!!done} at={done ? '已签收' : now && stage(now) === 4 ? '派送中' : undefined} /> : null}{body}</VStack>
       </ScrollView>
+      {track ? <Turn turning={turning} /> : null}
     </ZStack>
   )
 }

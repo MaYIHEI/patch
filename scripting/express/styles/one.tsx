@@ -1,7 +1,7 @@
 // 单一用途的: 按驿站、路线、取件码, 和锁屏的三种
 import { AccessoryWidgetBackground, Capsule, HStack, Image, Rectangle, Spacer, Text, VStack, ZStack } from "scripting"
 import type { Tile } from "../tiles"
-import { Big, C, Lately, Line, More, Note, Nothing, OpenL, OpenM, PART, Pic, Road, Sheet, Tap, dots, hoursOf, linkTo, low, opened, shop, stayOf, turn, whenOf } from "./parts"
+import { Big, C, EmptyM, Lately, Line, More, Note, Nothing, OpenL, OpenM, PART, Pic, Road, Sheet, Tap, dots, hoursOf, linkTo, low, opened, shop, stayOf, turn, whenOf } from "./parts"
 import type { P } from "./parts"
 import { Large } from "./board"
 
@@ -39,7 +39,7 @@ export function StationL(p: P) {
 export function StationM(p: P) {
   const { list } = p.data.tiles, open = opened(p), all = groups(list), show = all.slice(0, 2), more = all.slice(2).reduce((n, g) => n + g.all.length, 0)
   if (open) return <OpenM x={open} slot={p.slot} back={{}} />
-  if (!show.length) return list.length ? <RouteM {...p} /> : <Nothing data={p.data} />
+  if (!show.length) return list.length ? <RouteM {...p} /> : <EmptyM data={p.data} />
   return (
     <Sheet>
       <HStack spacing={12} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>{show.flatMap((g, i) => [

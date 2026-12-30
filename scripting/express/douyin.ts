@@ -7,13 +7,14 @@ import { fetch } from 'scripting'
 import { askOnce, directReport, forgetDirect } from './direct'
 import { log } from './log'
 import { sfCovers, sfParcels, sfTrace } from './sf'
-import { catchUp, groupBy, jdTime } from './shops'
-import { ParcelError, UA, cachedParcels, etaIn, loadTrace, loginState, noEta, telIn, webImage } from './taobao'
+import { catchUp, groupBy, jdTime, keepOpened } from './shops'
+import { ParcelError, UA, cachedParcels, etaIn, keepNames, loadTrace, loginState, noEta, telIn, webImage } from './taobao'
 import { briefOrder } from './order'
 import type { OrderInfo } from './order'
 import type { Parcel, Step, Trace } from './taobao'
 
 const KEY = 'express.dy'              // Keychain 存登录, Storage 存订单
+const NAMES_KEY = 'express.names.dy'
 const TTL = 30 * 60_000
 const HOME = 'https://www.douyin.com/', H5 = 'https://haohuo.jinritemai.com/'
 const AppStorage = Storage as unknown as { get<T>(k: string): T | null; set(k: string, v: unknown): void; remove(k: string): void }
@@ -114,7 +115,8 @@ const OFF = /^(待付款|待支付|等待付款|已取消|已关闭|交易关闭
 const TEXT = /status|state|title|text|desc|name|content/i
 const stepsOf = (d: any): Step[] => [d, ...arr(d?.order_section_logistics_list)].flatMap(x => arr(x?.data))
   .map(x => { const text = s(x?.context).replace(/<[^>]+>/g, ''); return { time: jdTime(s(x?.ftime) || s(x?.time)), status: s(x?.title), text, province: '', city: '', tel: telIn(text) } })
-  .filter(x => x.text).sort((a, b) => a.time < b.time ? 1 : a.time > b.time ? -1 : 0)
+  .filter((x, i, all) => x.text && all.findIndex(y => y.time === x.time && y.text === x.text) === i)          // 同一份物流会给两遍
+  .sort((a, b) => a.time < b.time ? 1 : a.time > b.time ? -1 : 0)
 const signedIn = (d: any) => [d, ...arr(d?.order_section_logistics_list)].some(x => s(arr(x?.data)[0]?.state) === '3')
 const billIn = (v: string) => /^[A-Za-z]{0,4}\d{9,18}$/.test(v) ? v.toUpperCase() : ''
 
@@ -290,7 +292,8 @@ export function tillOf(cookie: string): string {
 export function dyReport(): string {
   const said = directReport('dy'), login = readLogin()
   if (!login && !said) return ''
-  return ['【抖音商城】', login && `登录: ${Math.floor((Date.now() - login.since) / 86400_000)} 天前, ${tillOf(login.cookie)}`, orders()?.shape ?? (last || '还没有查到过'), said, `单独问到运单号 ${Object.values(orders()?.ways ?? {}).filter(w => w.no).length} 个`].filter(Boolean).join('\n')
+  return ['【抖音商城】', login && `登录: ${Math.floor((Date.now() - login.since) / 86400_000)} 天前, ${tillOf(login.cookie)}`, orders()?.shape ?? (last || '还没有查到过'), said, `单独问到运单号 ${Object.values(orders()?.ways ?? {}).filter(w => w.no).length} 个`,
+    `在路上的物流字段: ${AppStorage.get<string[]>(NAMES_KEY)?.sort().join(' ') || '还没查过'}`].filter(Boolean).join('\n')
 }
 
 export async function loadDy(force = false, quick = false): Promise<void> {
@@ -330,6 +333,8 @@ async function readWay(x: Parcel): Promise<Way | null> {
   // 没给的也记下时间, 半小时内不重复问
   if (!data) { keep({ ...all?.ways[x.order!] ?? { no: '', steps: [], signed: false }, eta: undefined, t: Date.now() }); return null }
   const way = wayOf(data.data), old = all?.ways[x.order!]
+  // 排查用: 在路上的物流给了哪些字段, 看有没有地图. 套在文字里的也拆开
+  if (!way.signed) { const all: any[] = []; leaves(data.data, o => all.push(o)); keepNames(all, NAMES_KEY) }
   if (!way.signed && !way.eta) noEta('抖音物流', leaves(data.data).map(x => ({ [x.key]: x.value })))
   keep(old && old.no === way.no && newer(old.steps, way.steps) ? { ...way, steps: old.steps, signed: way.signed || old.signed } : { ...way, steps: kept(way.steps) })
   return way
@@ -346,7 +351,7 @@ export async function fillDy(onEach: () => void, ttl = TTL, live = false): Promi
     if (i) await new Promise<void>(ok => { setTimeout(ok, 800) })
     const way = await readWay(x), no = way?.no || x.no
     // 点开看物流时先问菜鸟, 列表也要一样新
-    if (no && !sf.has(no) && x.group !== 'done' && loginState() === 'ok') await loadTrace(no, ttl < TTL).then(t => learn(x.order!, t), e => log(`抖音这件问菜鸟: ${(e as Error).message}`))
+    if (no && !sf.has(no) && x.group !== 'done' && loginState() === 'ok') await loadTrace(no, ttl < TTL).then(t => { learn(x.order!, t); keepOpened(no, t) }, e => log(`抖音这件问菜鸟: ${(e as Error).message}`))
     if (way) onEach()
   }
 }
@@ -359,7 +364,7 @@ export async function dyTrace(x: Parcel, force = false): Promise<Trace> {
   if (!way || force || Date.now() - way.t > TTL) try { const got = await readWay(x); none = !got; way = got ?? way; y = find() } catch (e) { if (!y.no) throw e; bad = e }
   const sf = sfParcels().find(p => y.no && p.no === y.no)
   if (sf) return sfTrace(sf, force)
-  if (y.no) try { const t = await loadTrace(y.no, force); if (t.steps.length) { learn(x.order!, t); const now = find(); return catchUp(t.group === 'done' && (now.group === 'pickup' || (now.group === 'moving' && waiting(y.no))) ? { ...t, group: 'pickup', status: '待取件' } : t, now) } } catch (e) { if (!way?.steps.length && (bad || !(e instanceof ParcelError && e.kind === 'login'))) throw bad ?? e }          // 是淘宝没登录, 不能说成抖音的
+  if (y.no) try { const t = await loadTrace(y.no, force); if (t.steps.length) { learn(x.order!, t); keepOpened(y.no, t); const now = find(); return catchUp(t.group === 'done' && (now.group === 'pickup' || (now.group === 'moving' && waiting(y.no))) ? { ...t, group: 'pickup', status: '待取件' } : t, now) } } catch (e) { if (!way?.steps.length && (bad || !(e instanceof ParcelError && e.kind === 'login'))) throw bad ?? e }          // 是淘宝没登录, 不能说成抖音的
   if (bad && !way?.steps.length) throw bad
   if (none && !y.no && !way?.steps.length) throw new ParcelError('net', '抖音这次没给运单号和物流，晚点再看')
   return { company: y.company, group: y.group, status: y.status, steps: way?.steps ?? [] }

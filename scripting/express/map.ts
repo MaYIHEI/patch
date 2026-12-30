@@ -1,42 +1,44 @@
-// 「路线图」款用的坐标: 在 App 里更新完时查好存着, 小组件自己不联网. 系统的地图截图要付费版, 所以只存点, 画线在样式里
+// 「路线图」款用的坐标: 新城市在 App 里更新完或点箭头时查好存着, 小组件自己不查. 系统的地图截图要付费版, 所以只存点, 画线在样式里
 import type { MapRegion } from 'scripting'
 import type { Point } from './taobao'
 import type { Tile } from './tiles'
 import { log } from './log'
-import { locate } from './route'
+import { locate, located } from './route'
 import { settings } from './remind'
 import type { Spot } from './route'
 
-const KEY = 'express.map'
-type Saved = { id: string; key: string; path: Spot[]; end?: Spot }
-/** 找最近有动静、至少走过两个城市或知道去哪的一件. 路线没变就不重查. 返回有没有新的 */
-export async function keepMap(list: Tile[]): Promise<boolean> {
-  const old = Storage.get<Saved>(KEY)
-  for (const x of list.filter(t => (t.part === 1 || t.part === 2) && t.way?.length)) {
-    const last = x.way![x.way!.length - 1].name.replace(/市$/, ''), to = x.to && x.to !== last ? x.to : '', key = [x.id, ...x.way!.map(c => c.name), to].join()
-    if (x.way!.length < 2 && !to) continue
-    if (old?.key === key) return false
-    const path = await locate(x.way!), end = to ? (await locate([{ name: to, address: to }]))[0] : undefined
-    if (path.length + (end ? 1 : 0) < 2 || !path.length) continue
-    Storage.set(KEY, { id: x.id, key, path, end })
-    return true
-  }
-  Storage.remove(KEY)
-  return !!old
-}
 export type Route = { x: Tile; key: string; path: Spot[]; end?: Spot }
-/** 那一件还在路上才有. 示例里的坐标直接写在件上 */
+const nextOf = (x: Tile) => x.to && x.to !== x.way![x.way!.length - 1].name.replace(/市$/, '') ? [{ name: x.to, address: x.to }] : []
+/** 在路上、至少走过两个城市或知道去哪的. 现在这站还没查到坐标的不算, 不能把车停在上一站 */
+function routeOf(x: Tile): Route | null {
+  if ((x.part !== 1 && x.part !== 2) || !x.way?.length) return null
+  const path = located(x.way), [end] = located(nextOf(x))
+  if (path[path.length - 1]?.name !== x.way[x.way.length - 1].name || path.length + (end ? 1 : 0) < 2) return null
+  // 带上几个点: 3.21 的截图可能少存了没查到坐标的城市, 名字却一样, 对不上就重新截
+  return { x, key: [x.id, path.length + (end ? 1 : 0), ...path.map(c => c.name), end?.name ?? ''].join(), path, end }
+}
+/** 最近有动静的那一件的路线. 每次按最新的物流现算, 不联网. 示例里的坐标直接写在件上 */
 export function mapOf(list: Tile[]): Route | null {
   const demo = list.find(t => t.route)
   if (demo) return { x: demo, key: 'demo', ...demo.route! }
-  const m = Storage.get<Saved>(KEY), x = m && list.find(t => t.id === m.id && t.part)
-  return m && x ? { x, key: m.key, path: m.path, end: m.end } : null
+  for (const x of list) { const r = routeOf(x); if (r) return r }
+  return null
 }
-/** 经纬度放进一块画布: 比例不变, 四边留空 */
-export function fit(all: Point[], w: number, h: number, pad: { x: number; top: number; bottom: number }): { x: number; y: number }[] {
-  const k = Math.cos(all[0].latitude * Math.PI / 180), xs = all.map(p => p.longitude * k), ys = all.map(p => -p.latitude), x0 = Math.min(...xs), y0 = Math.min(...ys), dx = Math.max(...xs) - x0, dy = Math.max(...ys) - y0
-  const W = w - pad.x * 2, H = h - pad.top - pad.bottom, s = Math.min(W / (dx || 1e-6), H / (dy || 1e-6))
-  return all.map((_, i) => ({ x: pad.x + (W - dx * s) / 2 + (xs[i] - x0) * s, y: pad.top + (H - dy * s) / 2 + (ys[i] - y0) * s }))
+/** 没见过的城市查一次坐标. 返回路线有没有变 */
+export async function keepMap(list: Tile[]): Promise<boolean> {
+  const was = mapOf(list)?.key
+  for (const x of list) {
+    if ((x.part !== 1 && x.part !== 2) || !x.way?.length || x.way.length + nextOf(x).length < 2) continue
+    await locate([...x.way, ...nextOf(x)])
+    if (routeOf(x)) break
+  }
+  return mapOf(list)?.key !== was
+}
+/** 经纬度放进一块画布: 现在这站在正中, 上一站和下一站看得见. 两站远近差太多时先顾近的, 远的画到外面去 */
+export function fit(all: Point[], now: number, w: number, h: number): { x: number; y: number }[] {
+  const c = all[now], k = Math.cos(c.latitude * Math.PI / 180), at = all.map(p => ({ x: (p.longitude - c.longitude) * k, y: c.latitude - p.latitude })), near = [at[now - 1], at[now + 1]].filter(Boolean)
+  const s = Math.max(Math.min(...near.map(p => Math.min((w / 2 - 46) / (Math.abs(p.x) || 1e-6), (h / 2 - 36) / (Math.abs(p.y) || 1e-6)))), 48 / (Math.min(...near.map(p => Math.hypot(p.x, p.y))) || 1e-6))
+  return at.map(p => ({ x: w / 2 + p.x * s, y: h / 2 + p.y * s }))
 }
 
 // ── 真实地图底图. 截图要 Scripting PRO, 「我的」里打开才用. 小组件不能联网截, 所以在 App 里截好浅色深色两张存着 ──

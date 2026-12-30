@@ -2,20 +2,19 @@
 import { iconOf } from '../accounts'
 import { signOf } from '../brand'
 import { Button, Group, HStack, Image, Navigation, RoundedRectangle, ScrollView, Spacer, Text, VStack, ZStack } from 'scripting'
-import { deleteHomePickupInStore, markPickedInStore, refreshWidgetDataCacheFromStore, unmarkPickedInStore } from '../dataStore'
+import { deleteHomePickupInStore, refreshWidgetDataCacheFromStore, setPicked } from '../dataStore'
 import { FONT, MOTION } from '../design'
-import { changed, reread } from '../feed'
+import { changed, itemsNow, soon } from '../feed'
 import { ACCENT, Backdrop, Wide } from '../kit'
 import { STAGES, keyOf, setMark, stage } from '../parcels'
 import type { Item } from '../parcels'
-import { personOf } from '../people'
 import type { Also, Do } from '../swipe'
 import { plain } from '../words'
 
 /** 短信里的没有编号, 用取件码 */
 export const idOf = (x: Item) => keyOf(x) || `sms:${x.code}`
 /** 列表里的名字: 有备注用备注. 起了名字的家人写在前面 */
-export const nameOf = (x: Item) => [personOf(x.to), x.note || plain(x.title)].filter(Boolean).join(' · ')
+export const nameOf = (x: Item) => [x.who, x.note || plain(x.title)].filter(Boolean).join(' · ')
 
 /** 有商品图用商品图, 没有就用快递公司图标. 图标是透明底的, 垫一块白底, 深色模式也看得清 */
 export function Picture(props: { item?: Item; size: number }) {
@@ -53,29 +52,23 @@ export function Progress(props: { item: { group: Item['group']; status: string; 
   )
 }
 
-/** 标记已取: 有取件码的连同短信一起标 */
-export async function markPicked(x: Item) {
-  if (keyOf(x)) setMark(keyOf(x), { picked: Date.now(), code: x.code })
-  if (x.code) await markPickedInStore(x.code)
-  else await refreshWidgetDataCacheFromStore()
+/** 标记已取或放回: 有取件码的连同短信一起标 */
+function mark(x: Item, on: boolean) {
+  if (keyOf(x)) setMark(keyOf(x), on ? { picked: Date.now(), code: x.code } : { picked: undefined })
+  if (x.code) setPicked(x.code, on, itemsNow())
 }
 const move = (work: () => void) => { withAnimation(MOTION.move(), work) }
-/** 取走几件. 先记下马上收走, 桌面和提醒随后跟上 */
+/** 取走几件 */
 export async function take(items: Item[]) {
   HapticFeedback.notificationSuccess()
-  const rest = Promise.all(items.map(markPicked))
-  await reread(move)
-  await rest
-  await changed()
+  for (const x of items) mark(x, true)
+  await soon(move)
 }
 /** 自己标的已取放回待取 */
 export async function putBack(x: Item) {
   HapticFeedback.selection()
-  if (keyOf(x)) setMark(keyOf(x), { picked: undefined })
-  const rest = x.code ? unmarkPickedInStore(x.code) : refreshWidgetDataCacheFromStore()
-  await reread(move)
-  await rest
-  await changed()
+  mark(x, false)
+  await soon(move)
 }
 export async function writeNote(key: string, now?: string) {
   const text = await Dialog.prompt({ title: '备注', message: '只存在这台设备上', defaultValue: now ?? '', placeholder: '例如：给妈妈买的', cancelLabel: '取消', confirmLabel: '保存' })
@@ -93,7 +86,7 @@ const cans = (x: Item): Do[] => {
   else all.push({ name: x.group === 'pickup' ? '已取走' : '已收到', icon: 'checkmark', tint: 'systemGreen', go: () => { take([x]) }, leave: true })
   if (x.group === 'pickup' && x.code) all.push({ name: '复制码', icon: 'doc.on.doc', tint: 'systemBlue', go: () => copy(x.code!) })
   else if (x.no) all.push({ name: '复制单号', icon: 'doc.on.doc', tint: 'systemBlue', go: () => copy(x.no) })
-  if (x.from === 'sms' && x.group === 'done') all.push({ name: '删除', icon: 'trash', tint: 'systemRed', go: () => { deleteHomePickupInStore(x.code!).then(changed) }, leave: true })
+  if (x.from === 'sms' && x.group === 'done') all.push({ name: '删除', icon: 'trash', tint: 'systemRed', go: () => { deleteHomePickupInStore(x.code!).then(() => soon(move)) }, leave: true })
   if (keyOf(x)) all.push({ name: '备注', icon: 'square.and.pencil', tint: 'systemGray', go: () => { writeNote(keyOf(x), x.note) } })
   return all
 }

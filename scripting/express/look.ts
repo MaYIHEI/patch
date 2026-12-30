@@ -3,7 +3,7 @@ import type { Color } from 'scripting'
 import { ink } from './design'
 import { Shared } from './shared'
 
-export type Family = 'systemSmall' | 'systemMedium' | 'systemLarge' | 'accessoryCircular' | 'accessoryRectangular' | 'accessoryInline'
+export type Family = 'systemSmall' | 'systemMedium' | 'systemLarge' | 'systemExtraLarge' | 'systemExtraLargePortrait' | 'accessoryCircular' | 'accessoryRectangular' | 'accessoryInline'
 export type Look = {
   mode: 'plain' | 'custom'                       // 素净跟着系统深浅色走
   back: 'color' | 'image'; color: Color

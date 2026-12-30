@@ -7,6 +7,7 @@ import { ActionRow, Group, InfoRow, Page, PickerRow, ToggleRow } from '../kit'
 import { logText } from '../log'
 import { orderReport } from '../order'
 import { HOUR_OPTIONS, remindBlocked } from '../remind'
+import { hasKey } from '../roads'
 import { sfReport } from '../sf'
 import { shopReport } from '../shops'
 import { etaReport, loginState, report } from '../taobao'
@@ -51,14 +52,14 @@ export function RemindPage() {
 export function MorePage() {
   const { cfg, change, again } = useConfig(), [copied, setCopied] = useState(false)
   async function reset() {
-    if (!await Dialog.confirm({ title: '重置全部数据？', message: '会清空短信取件码、关注的单号、备注、驿站资料、家人、统计和设置，不能恢复。各平台的登录不受影响。', confirmLabel: '重置', cancelLabel: '取消' })) return
+    if (!await Dialog.confirm({ title: '重置全部数据？', message: '会清空短信取件码、关注的单号、备注、驿站资料、家人、统计、高德 Key 和设置，不能恢复。各平台的登录不受影响。', confirmLabel: '重置', cancelLabel: '取消' })) return
     await resetConfig()
     again()
     changed()
   }
   const all = () => [
     `快递取件 ${Script.metadata.version}\n${new Date().toLocaleString()}\n${Device.systemName} ${Device.systemVersion}, ${Device.hardwareModel}, Scripting ${Device.appVersion} (${Device.appBuildNumber})`,
-    `真实地图 ${cfg.realMap ? '开' : '关'}, 小组件 ${everyText(cfg.every)}更新一次, 打开脚本${cfg.openLook ? '就更新' : '不更新'}`,
+    `真实地图 ${cfg.realMap ? '开' : '关'}, 苹果地图路线 ${cfg.appleRoad ? '开' : '关'}, 高德路线 ${cfg.amapRoad ? '开' : '关'}${hasKey() ? '' : ' (没填 Key)'}, 小组件 ${everyText(cfg.every)}更新一次, 打开脚本${cfg.openLook ? '就更新' : '不更新'}`,
     SOURCES.map(id => [id, stateOf(id), timeOf(id)] as const).filter(x => x[1] !== 'none').map(([id, state, t]) => `${id} ${state === 'ok' ? '已登录' : '要重新登录'}, 上次查到 ${t ? new Date(t).toLocaleString() : '没有'}`).join('\n') || '还没登录任何平台',
     loginState() === 'none' ? '' : report(), shopReport(), orderReport(), dyReport(), sfReport(), fcReport(), etaReport(), `【经过】\n${logText()}`,
   ].filter(Boolean).join('\n\n')

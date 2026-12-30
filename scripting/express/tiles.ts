@@ -8,19 +8,20 @@ import { STAGES, keyOf, stage, timeMs } from './parcels'
 import type { Item } from './parcels'
 import { log } from './log'
 import { fitPic } from './look'
-import { cityIn, citiesOf } from './route'
+import { cityIn, cityNamed, citiesOf, nextSite, noGuess, siteIn, siteName } from './route'
 import type { Spot } from './route'
 import { sfState } from './sf'
 import { SHOP_IDS, refused, seenTrace, shopState } from './shops'
 import { stationName, stationOf } from './stations'
 import { loginState } from './taobao'
-import { plain } from './words'
+import { noHotline, plain } from './words'
 
 /** 0 待取 1 派送中 2 运输中 3 待发货 */
 export const PARTS = ['待取', '派送中', '运输中', '待发货']
 export type Tile = {
   id: string; part: number; name: string; company: string; tail?: string; pic?: string
   head: string                 // 最大的字: 取件码, 或者走到哪了
+  mini?: string                // 窄的地方放不下时用的大字
   place: string                // 驿站, 或者最新到的地方
   code?: string; sms?: boolean; hours?: string
   t?: number                   // 待取是到站时间, 在路上是最新一条物流的时间
@@ -33,22 +34,22 @@ export type Done = { name: string; place: string; t?: number; pic?: string }
 export type Tiles = { list: Tile[]; done: Done[]; month: number; relogin: number }
 
 const short = (city: string) => city.replace(/市$/, '')
-const BRAND = /快递|速运|速递|物流$|^\d/
-/** 最新那条里写的地方. 「发往【】」是还没到的 */
-function placeIn(text: string): string {
-  for (const m of text.matchAll(/(发往|前往|送往|下一站)?[^【】[\]]{0,2}[【[]([^】\]]{2,16})[】\]]/g)) if (!m[1] && !BRAND.test(m[2]) && !/市$/.test(m[2])) return m[2]
-  return ''
-}
 /** 在路上的件现在在哪. 只说已经发生的, 不用预计时间 */
-export function whereOf(x: Item): { head: string; place: string; from?: string; to?: string; t?: number; steps: { text: string; t?: number }[] } {
+export function whereOf(x: Item): { head: string; mini?: string; place: string; from?: string; to?: string; t?: number; steps: { text: string; t?: number }[] } {
   const all = x.steps?.length ? x.steps : seenTrace(x)?.steps ?? [], cities = citiesOf(all).map(c => short(c.name)), at = stage(x), text = all[0]?.text ?? x.last ?? ''
-  const city = short(all[0]?.city || cityIn(text)) || (/到达|抵达|离开|发出/.test(text) ? cities[cities.length - 1] : ''), status = x.status || STAGES[at - 1]
-  const head = at === 1 ? '等发货' : at === 4 ? '派送中' : !city ? status : /到达|抵达|到了|已到/.test(text) ? `到了${city}` : /离开|发出|发往|发车/.test(text) ? `离开${city}` : /收件|揽收|揽件/.test(text) ? `${city}已收件` : `在${city}`
+  const said = noGuess(text), reach = /到达|抵达|到了|已到/.test(said), here = siteIn(said), next = nextSite(said), status = x.status || STAGES[at - 1]
+  // 写了地方却认不出城市的, 多半是县级市, 不能当成还在上一个城市
+  const city = short(all[0]?.city || cityIn(text) || cityNamed(here)) || (!here && /到达|抵达|离开|发出/.test(text) ? cities[cities.length - 1] : '')
+  // 只看最新这一条: 写了哪个点就说「城市 + 点」. 列表和小组件常常没有前面几条, 靠前面的判断会和详情页说得不一样
+  const now = here ? siteName(here, city) : { full: city, slim: city }, go = next && siteName(next), say = (verb: string, x: { full: string; slim: string }) => [verb + x.full, verb + x.slim]
+  const [head, mini] = at === 1 ? ['等发货'] : at === 4 ? ['派送中'] : city && /途[经径]/.test(said) ? [`途经${city}`] : now.full && reach ? say('到了', now) : go ? say('发往', go)
+    : now.full && /离开|发出|发往|发车/.test(said) ? say('离开', now) : !city ? [status] : /收件|揽收|揽件/.test(said) ? [`${city}已收件`] : [`在${cityNamed(here) ? now.full : city}`]
+  const place = at === 1 ? x.company : at === 4 ? all.map(s => siteIn(s.text)).find(Boolean) : head.startsWith('发往') ? now.full ? `从${now.full}出发` : !head.endsWith(short(next)) && next : head.endsWith(here) ? here && x.company : here
   return {
-    head, place: at === 1 ? x.company : placeIn(at === 4 ? all.map(s => s.text).find(placeIn) ?? '' : text) || (head === status ? x.company : status),
+    head, mini: mini === head ? undefined : mini, place: place || (head === status ? x.company : status),
     // 只经过一个城市时, 不知道是不是从那里发出的
     from: x.ends?.from || (cities.length > 1 || head.endsWith('已收件') ? cities[0] : undefined), to: x.ends?.to, t: timeMs(all[0]?.time ?? x.time),
-    steps: all.slice(0, 3).map(s => ({ text: s.text.replace(/(1[3-9]\d)\d{4}(\d{4})(?!\d)/g, '$1****$2'), t: timeMs(s.time) })),
+    steps: all.slice(0, 3).map(s => ({ text: noHotline(s.text).replace(/(1[3-9]\d)\d{4}(\d{4})(?!\d)/g, '$1****$2'), t: timeMs(s.time) })),
   }
 }
 
@@ -61,12 +62,13 @@ function tileOf(x: Item): Tile {
     ...base, part: 0, head: x.code || '没给取件码', place: x.station ? stationName(x.station) : x.company, code: x.code, sms: x.from === 'sms' || undefined,
     hours: x.hours ?? (x.station ? stationOf(x.station).hours : undefined), t: timeMs(x.time), far: 12,
   }
-  return { ...base, part: at === 4 ? 1 : at === 1 ? 3 : 2, head: w.head, place: w.place, t: w.t, from: w.from, to: w.to, far: FAR[at - 1] ?? 6, way: at > 1 ? citiesOf(x.steps?.length ? x.steps : seenTrace(x)?.steps ?? []) : undefined }
+  return { ...base, part: at === 4 ? 1 : at === 1 ? 3 : 2, head: w.head, mini: w.mini, place: w.place, t: w.t, from: w.from, to: w.to, far: FAR[at - 1] ?? 6, way: at > 1 ? citiesOf(x.steps?.length ? x.steps : seenTrace(x)?.steps ?? []) : undefined }
 }
 
 export function tilesOf(all: Item[]): Tiles {
   // 待取的放得最久的在前, 在路上的刚有动静的在前
-  const list = all.filter(x => x.group !== 'done').map(tileOf).sort((a, b) => a.part - b.part || (a.part ? (b.t ?? 0) - (a.t ?? 0) : (a.t ?? Infinity) - (b.t ?? Infinity) || 0))
+  const at = (x: Tile) => x.t ?? (x.steps.length ? Infinity : 0)          // 列表刚换了文字、还没单独问到时间的, 就是最新的
+  const list = all.filter(x => x.group !== 'done').map(tileOf).sort((a, b) => a.part - b.part || (a.part ? at(b) - at(a) : (a.t ?? Infinity) - (b.t ?? Infinity)) || 0)
   const ended = (x: Item) => x.pickedAt ?? timeMs(x.time || x.ordered) ?? 0
   return {
     list, month: statsOf(stationName).month, relogin: [loginState(), dyState(), sfState(), fcState(), ...SHOP_IDS.map(id => refused(id) ? 'expired' : shopState(id))].filter(s => s === 'expired').length,
@@ -81,14 +83,17 @@ const HUGE = 'express.huge', PIC = 'express.pic.', SMALL = 400, BIG = 900, BIGS 
 const picKey = (url: string, big = false) => `${PIC}${big ? 4 : 2}.` + url.replace(/^https?:\/\/[^/]+|[?#].*$/g, '').replace(/[^\w]/g, '').slice(-80)
 // 小组件一次要画几段, 同一张图只解一次, 省内存
 const drawn = new Map<string, UIImage>()
-function saved(key: string): UIImage | null {
-  const had = drawn.get(key)
+// small: 60 以下的小图, 小组件里先缩到够用, 超大号一面有十几张
+function saved(key: string, small = false): UIImage | null {
+  const name = small ? `${key} small` : key, had = drawn.get(name)
   if (had) return had
-  const d = Storage.getData(key), img = d ? UIImage.fromData(d) : null
-  if (img && Script.env === 'widget') drawn.set(key, img)
+  const d = Storage.getData(key), full = d ? UIImage.fromData(d) : null
+  if (!full || Script.env !== 'widget') return full
+  const img = small ? fitPic(full, 190 / Math.min(full.width, full.height)) : full
+  drawn.set(name, img)
   return img
 }
-export const picOf = (url?: string, big = false) => url ? (big ? saved(picKey(url, true)) : null) ?? saved(picKey(url)) : null
+export const picOf = (url?: string, big = false, small = false) => url ? (big ? saved(picKey(url, true)) : null) ?? saved(picKey(url), small) : null
 /** 平台给的多半是缩略图, 换成大图的地址 */
 export const bigUrl = (url: string) => /360buyimg\.com/.test(url) ? url.replace(/\/(s\d+x\d+_)?jfs\//, `/s${BIG}x${BIG}_jfs/`).replace(/(\.(?:jpe?g|png|webp|gif))!.*$/i, '$1')
   : /alicdn\.com|taobaocdn\.com/.test(url) ? url.replace(/(\.(?:jpe?g|png|webp|gif))_.*$/i, '$1')

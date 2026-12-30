@@ -24,9 +24,9 @@ export const Big = (props: { text: string; size: number }) => <Text font={props.
 export const More = () => <Image systemName="chevron.right" font={12} fontWeight="semibold" foregroundStyle={C.dim} />
 
 /** 商品图. 示例数据里没有图, 用 sf: 开头的系统图标代替 */
-export function Fill(props: { url?: string; font: number }) {
+export function Fill(props: { url?: string; font: number; small?: boolean }) {
   if (props.url?.startsWith("icon:")) return <Image filePath={iconOf(props.url.slice(5))} resizable scaleToFill />
-  const img = props.url?.startsWith("sf:") ? null : picOf(props.url)
+  const img = props.url?.startsWith("sf:") ? null : picOf(props.url, false, props.small)
   return img ? <Image image={img} resizable scaleToFill /> : <ZStack><Rectangle fill={C.fill} /><Image systemName={props.url?.startsWith("sf:") ? props.url.slice(3) : "shippingbox.fill"} font={props.font} foregroundStyle={props.url ? C.accent : C.dim} /></ZStack>
 }
 /** 「大片」的图. 平台只给了小图时不硬放大: 模糊的铺满, 清楚的放中间 */
@@ -41,7 +41,7 @@ export function Pic(props: { url?: string; size: number }) {
   const r = props.size * 0.24
   return (
     <ZStack frame={{ width: props.size, height: props.size }} clipShape={{ type: "rect", cornerRadius: r, style: "continuous" }} overlay={<RoundedRectangle cornerRadius={r} style="continuous" stroke={{ shapeStyle: C.line, strokeStyle: { lineWidth: 0.5 } }} />}>
-      <Fill url={props.url} font={props.size * 0.42} />
+      <Fill url={props.url} font={props.size * 0.42} small={props.size <= 60} />
     </ZStack>
   )
 }
@@ -54,28 +54,23 @@ export function stayOf(x: Tile): { text: string; color: any; late: boolean } {
 }
 /** 今天的写几点, 以前的写哪天 */
 export const whenOf = (t?: number) => !t ? "" : days(t) === 0 ? clockOf(t) : dayOf(t)
-export const hoursOf = (x: Tile) => openNow(x.hours)?.text ?? ""
+/** short: 地方窄, 关了门的只写几点开门 */
+export const hoursOf = (x: Tile, short?: boolean) => { const text = openNow(x.hours)?.text ?? ""; return short ? text.replace(/^关门了，/, "") : text }
+export const goods = (x: Tile) => x.sms ? "短信" : x.name
 export const dots = (...all: (string | false | undefined)[]) => all.filter(Boolean).join(" · ")
 
 /** 上次查到的时间和刷新. 刚点过的写上结果.
  * 箭头用开关不用按钮: 按钮没跑完之前系统不重画, 看不出点没点到; 开关一点就变成打开的样子(淡蓝圆), 重画后变回来. borderless 平时没有底.
  * 箭头和数字差不多高, 往上抬一点: 尖角在上面, 居中时圆圈看着偏低.
- * 平时和时间一样是灰的, 不和左边选中的那类抢. 圆比箭头大一圈, 往右让出去, 箭头才和下面的图对齐.
+ * 平时和时间一样是灰的, 不和左边选中的那类抢. 圆比箭头大一圈, 往右让出去, 箭头才和下面的图对齐; 左边留一点空, 圆出来时不贴着时间.
  * 系统画的底是 25 高的扁块, 圆要比它小, 不然上下是平的. App 里的预览画不出带动作的开关 */
 export function Again({ data, text }: { data: WidgetDataCache; text?: string }) {
-  const icon = <Image systemName="arrow.clockwise" font={9} fontWeight="semibold" foregroundStyle={data.said ? C.accent : C.sub} padding={{ bottom: 2 }} />
-  return <HStack spacing={-2} padding={{ trailing: -7 }} frame={{ height: 28 }}>
-    <Note text={dots(text ?? whenOf(data.parcelsAt), data.said)} size={11} color={data.said ? C.accent : undefined} />
-    {Script.env === "widget" ? <Toggle value={false} intent={LookIntent(undefined)} toggleStyle="button" buttonStyle="borderless" controlSize="mini" frame={{ width: 24, height: 24 }} clipShape="circle" tint={C.accent}>{icon}</Toggle> : <HStack frame={{ width: 24, height: 24 }}>{icon}</HStack>}
+  const icon = <Image systemName="arrow.clockwise" font={10} fontWeight="semibold" foregroundStyle={data.said ? C.accent : C.sub} padding={{ bottom: 2 }} />
+  return <HStack spacing={3} padding={{ trailing: -6 }} frame={{ height: 28 }}>
+    <Note text={dots(text ?? whenOf(data.parcelsAt), data.said)} color={data.said ? C.accent : undefined} />
+    {Script.env === "widget" ? <Toggle value={false} intent={LookIntent(undefined)} toggleStyle="button" buttonStyle="borderless" controlSize="mini" frame={{ width: 22, height: 22 }} clipShape="circle" tint={C.accent}>{icon}</Toggle> : <HStack frame={{ width: 22, height: 22 }}>{icon}</HStack>}
   </HStack>
 }
-export const Foot = ({ data }: { data: WidgetDataCache }) => (
-  <HStack spacing={2} frame={{ height: 20 }}>
-    {data.tiles.relogin ? <Note text={`${data.tiles.relogin} 个账号要重新登录`} size={11} color={C.tone("systemOrange")} bold /> : <Note text={data.tiles.month ? `本月收了 ${data.tiles.month} 件` : ""} size={11} />}
-    <Spacer minLength={4} /><Again data={data} text={data.parcelsAt ? dots(days(data.parcelsAt) > 0 && dayOf(data.parcelsAt), clockOf(data.parcelsAt)) : ""} />
-  </HStack>
-)
-
 /** 从哪到哪, 小车画在现在这一步 */
 export function Road(props: { x: Tile; pic?: boolean; bare?: boolean }) {
   const { x } = props, on = Math.min(11, x.far)
@@ -103,9 +98,9 @@ export const Pill = (props: { text: string; icon?: string; main?: boolean; tall?
     {props.icon ? <Image systemName={props.icon} font={13} fontWeight="semibold" /> : null}<Text font={props.tall ? 16 : 14} fontWeight="semibold" lineLimit={1}>{props.text}</Text>
   </HStack>
 )
-export const IdCode = (props: { tall?: boolean }) => <Link url={linkTo({ tab: "code" })}><Pill text={props.tall ? "出示身份码" : "身份码"} icon="barcode" main tall={props.tall} /></Link>
+export const IdCode = (props: { tall?: boolean }) => <Link buttonStyle="plain" url={linkTo({ tab: "code" })}><Pill text={props.tall ? "出示身份码" : "身份码"} icon="barcode" main tall={props.tall} /></Link>
 export const Taken = (props: { code: string }) => <Button buttonStyle="plain" intent={TogglePickedIntent(props.code)}><Pill text="取到了" icon="checkmark" main /></Button>
-export const Detail = (props: { x: Tile; text?: string; main?: boolean }) => <Link url={linkTo({ x: props.x.id })}><Pill text={props.text ?? "看详情"} main={props.main} /></Link>
+export const Detail = (props: { x: Tile; text?: string; main?: boolean }) => <Link buttonStyle="plain" url={linkTo({ x: props.x.id })}><Pill text={props.text ?? "看详情"} main={props.main} /></Link>
 /** 账号里的件会自己更新, 只有短信里的才要手动点 */
 export const Acts = ({ x }: { x: Tile }) => x.part ? <Detail x={x} text="看路线和详情" main /> : <HStack spacing={10}>{x.sms && x.code ? <Taken code={x.code} /> : <IdCode />}<Detail x={x} /></HStack>
 
@@ -114,6 +109,11 @@ export const Steps = (props: { x: Tile; n: number }) => (
     <HStack key={String(i)} spacing={9}><Circle fill={i ? C.dim : C.accent} frame={{ width: 8, height: 8 }} /><Text font={13} fontWeight={i ? "regular" : "semibold"} foregroundStyle={i ? C.sub : C.label} lineLimit={1}>{s.text}</Text><Spacer minLength={4} /><Text font={12} foregroundStyle={C.sub} fixedSize>{s.t ? `${days(s.t) ? `${dayOf(s.t)} ` : ""}${clockOf(s.t)}` : ""}</Text></HStack>
   ))}</VStack>
 )
+
+/** 没有物流可写时, 写它的几样信息 */
+export const Facts = ({ x }: { x: Tile }) => <VStack spacing={9}>{[["商品", x.sms ? "" : x.name], [x.part === 3 ? "商城" : "快递", dots(x.company, x.tail && `尾号 ${x.tail}`)], [x.part ? "更新" : "到站", x.t ? dots(dayOf(x.t), clockOf(x.t)) : ""]].filter(f => f[1]).map(([name, text]) => (
+  <HStack key={name} spacing={12}><Text font={13} foregroundStyle={C.sub} fixedSize>{name}</Text><Text font={13} fontWeight="medium" lineLimit={1}>{text}</Text><Spacer minLength={0} /></HStack>
+))}</VStack>
 
 /** 列表里的一行 */
 export function Row(props: { x: Tile; slot: string; view: View; size?: number }) {
@@ -136,10 +136,10 @@ export function pageOf(all: Tile[], view: View, size: number) {
   return { pages, page, here: all.slice(page * size, page * size + size) }
 }
 
-export const Old = (props: { done: Done[] }) => (
-  <VStack alignment="leading" spacing={8}>
+export const Old = (props: { done: Done[]; n?: number; gap?: number }) => (
+  <VStack alignment="leading" spacing={props.gap ?? 8}>
     <Text font={13} fontWeight="semibold">最近签收</Text>
-    {props.done.slice(0, 3).map((x, i) => <HStack key={String(i)} spacing={10}><Pic url={x.pic} size={38} /><VStack alignment="leading" spacing={1}><Text font={14} fontWeight="medium" lineLimit={1}>{x.name}</Text><Note text={x.place} /></VStack><Spacer minLength={4} /><Note text={x.t ? dayOf(x.t) : ""} /></HStack>)}
+    {props.done.slice(0, props.n ?? 3).map((x, i) => <HStack key={String(i)} spacing={10}><Pic url={x.pic} size={38} /><VStack alignment="leading" spacing={1}><Text font={14} fontWeight="medium" lineLimit={1}>{x.name}</Text><Note text={x.place} /></VStack><Spacer minLength={4} /><Note text={x.t ? dayOf(x.t) : ""} /></HStack>)}
   </VStack>
 )
 
@@ -168,30 +168,46 @@ export const Nothing = ({ data, big }: { data: WidgetDataCache; big?: boolean })
   {big && data.tiles.done.length ? <><Spacer minLength={4} /><Old done={data.tiles.done} /></> : null}
 </Sheet>
 
+/** 没件时的中号: 最近签收的摆一排 */
+export const EmptyM = ({ data }: { data: WidgetDataCache }) => { const { done, month, relogin } = data.tiles; return <Sheet inset={15}>
+  <HStack><Text font={17} fontWeight="bold">没有在等的快递</Text><Spacer minLength={4} /><Again data={data} /></HStack>
+  {relogin ? <Note text={`${relogin} 个账号要重新登录`} color={C.tone("systemOrange")} bold /> : <Note text={month ? `本月收了 ${month} 件` : "新下单的会自动出现"} />}
+  <Spacer minLength={4} />
+  {done.length ? <HStack spacing={12}>{done.slice(0, 4).map((d, i) => <VStack key={String(i)} alignment="leading" spacing={1} frame={{ maxWidth: "infinity", alignment: "leading" }}><Pic url={d.pic} size={42} /><Text font={11} fontWeight="medium" lineLimit={1}>{d.name}</Text><Note text={d.t ? dayOf(d.t) : ""} size={11} /></VStack>)}</HStack> : <Image systemName="shippingbox" font={40} fontWeight="light" foregroundStyle={C.dim} />}
+</Sheet> }
+
 /** 点开的那一件: 大号 */
-export const OpenL = (props: { x: Tile; slot: string; back: View }) => { const open = props.x; return <Sheet>
+export const OpenL = (props: { x: Tile; slot: string; back: View }) => { const open = props.x, s = stayOf(open); return <Sheet>
     <HStack>
       <Tap slot={props.slot} to={props.back}><HStack spacing={3} padding={{ leading: 8, trailing: 12 }} frame={{ height: 32 }} background={<Capsule fill={C.fill} />} foregroundStyle={C.accent} contentShape="rect"><Image systemName="chevron.left" font={13} fontWeight="semibold" /><Text font={13} fontWeight="semibold">{props.back.part === undefined ? "返回" : (PARTS[props.back.part] ?? "在路上")}</Text></HStack></Tap>
-      <Spacer minLength={6} /><Note text={dots(open.company, open.tail && `尾号 ${open.tail}`)} />
+      <Spacer minLength={6} />{open.steps.length ? <Note text={dots(open.company, open.tail && `尾号 ${open.tail}`)} /> : null}
     </HStack>
     <Spacer minLength={4} />
-    <HStack spacing={10}>
-      <VStack alignment="leading" spacing={1}>{!open.part && stayOf(open).text ? <Note text={stayOf(open).text} color={stayOf(open).color} bold /> : null}<Big text={open.head} size={36} /><Text font={15} fontWeight="semibold" lineLimit={1}>{open.place}</Text><Note text={dots(!open.part && hoursOf(open), open.name)} /></VStack>
-      <Spacer minLength={0} /><Pic url={open.pic} size={72} />
+    <HStack spacing={13}>
+      <Pic url={open.pic} size={84} />
+      <VStack alignment="leading" spacing={1}>{!open.part && s.text ? <Note text={s.text} color={s.color} bold /> : null}<Big text={open.head} size={34} /><Text font={15} fontWeight="semibold" lineLimit={1}>{open.place}</Text><Note text={dots(!open.part && hoursOf(open), goods(open))} /></VStack>
+      <Spacer minLength={0} />
     </HStack>
     <Spacer minLength={4} />
-    {open.part && open.part < 3 ? <Road x={open} bare /> : null}
-    {open.steps.length ? <Spacer minLength={4} /> : null}{open.steps.length ? <Line /> : null}{open.steps.length ? <Spacer minLength={4} /> : null}
-    {open.steps.length ? <Steps x={open} n={3} /> : null}
-    {open.sms ? <Note text="短信里的件不会自动更新，取完点一下。" /> : null}
+    {open.part && open.part < 3 ? <><Road x={open} bare /><Spacer minLength={4} /></> : null}
+    <Line /><Spacer minLength={4} />
+    {open.steps.length ? <Steps x={open} n={3} /> : <Facts x={open} />}
+    {open.sms ? <VStack spacing={0} padding={{ top: 8 }}><Note text="短信里的件不会自动更新，取完点一下。" /></VStack> : null}
     <Spacer minLength={4} />
     <Acts x={open} />
 </Sheet> }
 /** 点开的那一件: 中号 */
-export const OpenM = (props: { x: Tile; slot: string; back: View }) => { const open = props.x; return <Sheet inset={13}>
-    <HStack spacing={10}><VStack alignment="leading" spacing={1}><Big text={open.head} size={24} /><Note text={open.part ? dots(open.name, open.company) : dots(open.place, hoursOf(open), stayOf(open).text)} /></VStack><Spacer minLength={0} /><Pic url={open.pic} size={42} /></HStack>
+export const OpenM = (props: { x: Tile; slot: string; back: View }) => { const open = props.x, s = stayOf(open), who = dots(goods(open), open.company, open.tail && `尾号 ${open.tail}`); return <Sheet inset={13}>
+    <HStack spacing={11}>
+      <Pic url={open.pic} size={46} />
+      <VStack alignment="leading" spacing={1}><Big text={open.head} size={24} /><HStack spacing={4}>{!open.part && s.text ? <Note text={s.text} color={s.color} bold={s.late} /> : null}<Note text={open.part ? dots(whenOf(open.t), open.place) : dots(open.place, hoursOf(open))} /></HStack></VStack>
+      <Spacer minLength={0} />
+    </HStack>
     <Spacer minLength={2} />
-    {open.steps.length ? <VStack alignment="leading" spacing={2}>{open.steps.slice(0, 2).map((s, i) => <Text key={String(i)} font={12} fontWeight={i ? "regular" : "semibold"} foregroundStyle={i ? C.sub : C.label} lineLimit={1}>{`${whenOf(s.t)} ${s.text}`.trim()}</Text>)}</VStack> : <Note text={open.sms ? "短信里的件不会自动更新，取完点一下。" : dots(open.name, open.company)} />}
+    <VStack alignment="leading" spacing={2}>
+      {open.sms ? <Note text="短信里的件不会自动更新，取完点一下。" /> : open.steps[0] ? <Text font={12} fontWeight="semibold" lineLimit={1}>{dots(whenOf(open.steps[0].t), open.steps[0].text)}</Text> : null}
+      <Note text={who} />
+    </VStack>
     <Spacer minLength={2} />
     <HStack spacing={8}><Tap slot={props.slot} to={props.back}><Pill text="返回" icon="chevron.left" /></Tap>{open.part ? null : open.sms && open.code ? <Taken code={open.code} /> : <IdCode />}<Detail x={open} text="详情" main={!!open.part} /></HStack>
 </Sheet> }

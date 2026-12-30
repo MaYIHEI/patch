@@ -3,6 +3,7 @@ import { Navigation, Script, Intent } from "scripting"
 import { refreshInBackground } from "./background"
 import { calledByHome } from "./home-card"
 import { changed, handOver } from "./feed"
+import { log } from "./log"
 import { RootTabView } from "./components/RootTabView"
 import { INTENT_DATA_KEY, handleAnyData, safeRefreshWidget } from "./utils"
 import { refreshWidgetDataCacheFromStore } from "./dataStore"
@@ -79,10 +80,13 @@ async function run() {
     return
   }
 
+  // 崩溃时什么也来不及记. 有「打开」没有「关掉」, 前面也没切到后台, 就是中途没了
+  log(`打开 ${Script.metadata.version}`)
   await Navigation.present({
     element: <RootTabView tab={Script.queryParameters?.tab} item={Script.queryParameters?.x} />,
     modalPresentationStyle: "fullScreen",
   })
+  log("关掉")
   await handOver().catch(e => console.error(e))
 
   Script.exit()

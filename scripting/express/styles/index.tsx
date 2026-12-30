@@ -4,6 +4,7 @@ import { getDefaults } from "../look"
 import type { Family, Paint } from "../look"
 import { Large, Medium, Small } from "./board"
 import { DenseL, FlowL, TableL, TableM, TableS } from "./data"
+import { Huge, Wide } from "./huge"
 import { CodesS, LockCodes, LockCount, LockLine, LockRoad, RouteM, StationL, StationM } from "./one"
 import { C, setPaint } from "./parts"
 import type { P } from "./parts"
@@ -12,7 +13,7 @@ import { FilmL, FilmM, MapL, TicketL, TicketM, TicketS } from "./show"
 export type Kind = "全景" | "美观" | "数据" | "单一用途"
 export type Style = { name: string; kind: Kind; text: string; views: Partial<Record<Family, (p: P) => any>> }
 export const STYLES: Style[] = [
-  { name: "全景看板", kind: "全景", text: "四类各几件，最该取的一件，在路上的走到哪了。点数字换一类，点一件展开", views: { systemSmall: Small, systemMedium: Medium, systemLarge: Large } },
+  { name: "全景看板", kind: "全景", text: "最该看的一件写大，其他的排在旁边或下面，件多改成两列。点上面换一类，点一件展开", views: { systemSmall: Small, systemMedium: Medium, systemLarge: Large, systemExtraLarge: Wide, systemExtraLargePortrait: Huge } },
   { name: "取件票", kind: "美观", text: "像一张登机牌，上面是取件码，下面是路线", views: { systemSmall: TicketS, systemMedium: TicketM, systemLarge: TicketL } },
   { name: "大片", kind: "美观", text: "商品图占一大块，点小图换一件", views: { systemMedium: FilmM, systemLarge: FilmL } },
   { name: "路线图", kind: "美观", text: "在路上的一件经过了哪些城市，按真实位置连成线。还没走过两个城市时换成取件票", views: { systemLarge: MapL } },

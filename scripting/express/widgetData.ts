@@ -82,6 +82,10 @@ export const justTapped = () => Date.now() - (Shared.get<number>(TAP_KEY) ?? 0) 
 /** App 里点了「立即刷新」: 只重画, 不去各家查, 缺的图照样补 */
 export const redrawing = () => Shared.set(REDRAW_KEY, Date.now())
 export const justRedrawn = () => Date.now() - (Shared.get<number>(REDRAW_KEY) ?? 0) < 15_000
+/** 小组件上次画好的时间. 「立即刷新」看到它变了才说刷新好了 */
+const DRAWN_KEY = "express.painted"
+export const drawn = () => Shared.set(DRAWN_KEY, Date.now())
+export const drawnAt = () => Shared.get<number>(DRAWN_KEY) ?? 0
 
 /** 点了刷新的结果, 写在更新时间旁边, 二十秒后去掉 */
 export type Said = { text: string; t: number; busy?: boolean }

@@ -6,7 +6,7 @@ import { placeOf } from './stations'
 
 export const HOUR_OPTIONS = [8, 10, 12, 14, 16, 17, 18, 19, 20, 21]
 const NEAR = 200                                  // 离驿站多少米提醒
-const DEFAULTS = { remindHour: 18, overdueDays: 3, overdueTimes: 1, remindHour2: 0, autoLock: true, nearby: false, realMap: false, openLook: true, every: 2 }
+const DEFAULTS = { remindHour: 18, overdueDays: 3, overdueTimes: 1, remindHour2: 0, autoLock: true, nearby: false, realMap: false, appleRoad: false, amapRoad: false, openLook: true, every: 2 }
 export const settings = () => ({ ...DEFAULTS, ...Shared.get<Partial<Config>>('smsPickup_widget_config_v2') })
 let line: Promise<void> = Promise.resolve()       // 一个接一个, 否则同时来两次会排出两条
 
