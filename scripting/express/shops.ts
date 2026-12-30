@@ -97,7 +97,7 @@ export async function syncPdd() {
       saveLogin('pdd', { cookies: got.cookies, state: 'ok', box: got.token, own: got.at })
       renew('pdd')
       log('拼多多: 从 BoxJS 换了新的登录')
-    } else if (got && got.at > (old.own ?? 0)) saveLogin('pdd', { ...old, own: got.at })
+    } else if (got && pddOf(old) === old.box && got.at > (old.own ?? 0)) saveLogin('pdd', { ...old, own: got.at })          // 手里的已经换过新的, 脚本续的是旧的, 不算
   }
   const now = readLogin('pdd')
   if (now?.state === 'ok' && Date.now() - (now.own ?? 0) > 86400_000) await keepOwn(now)

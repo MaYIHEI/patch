@@ -1,6 +1,6 @@
 // 全景看板, 默认的那款. 上面是有件的几类, 下面按件数换排法: 一件写细, 几件时一件大的带一列小的, 再多就两列. 点上面换一类, 点一件展开它, 都在桌面上换, 不联网
 import { HStack, Image, Rectangle, RoundedRectangle, Spacer, Text, VStack, Widget } from "scripting"
-import type { Done, Tile } from "../tiles"
+import type { Tile } from "../tiles"
 import type { View } from "../widgetData"
 import { clockOf, dayOf } from "../words"
 import { Again, Big, C, EmptyM, Facts, IdCode, Lately, Line, More, Note, Old, OpenL, OpenM, PART, Pic, Road, Row, Steps, Taken, Tap, days, dots, goods, hoursOf, linkTo, listed, low, opened, pageOf, shop, stayOf, whenOf } from "./parts"
@@ -101,16 +101,29 @@ const Tiny = ({ x, slot, to, size }: One & { size: number }) => (
     </HStack>
   </Tap>
 )
-/** 件多: 两列. 放不下时最后一格往后翻, 空出一格就写最近签收的 */
-export function Grid(props: { list: Tile[]; left?: number; next?: View; slot: string; to: View; size: number; old?: Done }) {
-  const { list, slot, to, size, old, next, left } = props
+/** 占一整行的一格, 地方和商品都写. main: 中号里最该看的那件, 图和码大一点, 小屏放不下就不放大 */
+const Wide = ({ x, slot, to, size, main }: One & { size: number; main?: boolean }) => (
+  <Tap slot={slot} to={{ ...to, id: x.id }}>
+    <HStack spacing={main ? 11 : 9} padding={{ bottom: main ? 3 : 0 }} frame={{ maxWidth: "infinity", maxHeight: main ? undefined : "infinity", alignment: "leading" }} contentShape="rect">
+      <Pic url={x.pic} size={main ? size + 9 : size} />
+      <VStack alignment="leading" spacing={0}><Big text={x.head} size={main ? 21 : size > 40 ? 18 : 16} /><HStack spacing={4}><When x={x} size={12} /><Note text={dots(where(x), goods(x))} /></HStack></VStack>
+      <Spacer minLength={0} />
+    </HStack>
+  </Tap>
+)
+/** 件多: 两列, 单数时第一件占一整行. 放不下时最后一格往后翻 */
+export function Grid(props: { list: Tile[]; left?: number; next?: View; slot: string; to: View; size: number; main?: boolean }) {
+  const { list, slot, to, size, next, left, main } = props
   const slab = (icon: any, text: string, note: string) => <HStack spacing={9} frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "leading" }} contentShape="rect">{icon}<VStack alignment="leading" spacing={0}><Text font={14} fontWeight="semibold" foregroundStyle={C.sub} lineLimit={1}>{text}</Text><Note text={note} size={11} /></VStack><Spacer minLength={0} /></HStack>
   const cells = list.map(x => <Tiny key={x.id} x={x} slot={slot} to={to} size={size} />)
   if (next) cells.push(<Tap key="next" slot={slot} to={next}>{slab(
     <HStack spacing={0} frame={{ width: size, height: size }} background={<RoundedRectangle cornerRadius={size * 0.24} style="continuous" fill={C.fill} />} foregroundStyle={C.accent}>{left ? <Text font={14} fontWeight="bold" fontDesign="rounded">{`+${left}`}</Text> : <Image systemName="arrow.uturn.left" font={13} fontWeight="semibold" />}</HStack>,
     left ? `还有 ${left} 件` : "看完了", left ? "点一下往后翻" : "点一下回到开头")}</Tap>)
-  else if (cells.length % 2 && old) cells.push(<VStack key="old" spacing={0} opacity={0.6} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>{slab(<Pic url={old.pic} size={size} />, "已签收", dots(!!old.t && dayOf(old.t), old.name))}</VStack>)
-  return <VStack spacing={0} frame={{ maxHeight: "infinity" }}>{Array.from({ length: Math.ceil(cells.length / 2) }, (_, i) => <HStack key={String(i)} spacing={14}>{cells[i * 2]}{cells[i * 2 + 1] ?? <VStack frame={{ maxWidth: "infinity" }} />}</HStack>)}</VStack>
+  const odd = cells.length % 2, pairs = cells.slice(odd)
+  return <VStack spacing={0} frame={{ maxHeight: "infinity" }}>
+    {odd ? <Wide key={list[0].id} x={list[0]} slot={slot} to={to} size={size} main={main} /> : null}
+    {Array.from({ length: pairs.length / 2 }, (_, i) => <HStack key={String(i)} spacing={14}>{pairs[i * 2]}{pairs[i * 2 + 1]}</HStack>)}
+  </VStack>
 }
 /** 一面放得下 most 件. 放不下时让出一格翻页, 最后一面往前补满 */
 export function cut(all: Tile[], view: View, most: number): { here: Tile[]; left: number; next?: View } {
@@ -154,21 +167,21 @@ export function Large(p: P) {
     {way && n < 7 ? <VStack spacing={0} padding={{ top: 9 }}><Road x={hero} bare /></VStack> : null}
     <Spacer minLength={6} /><Line />
     {rows ? cells.flatMap((x, i) => [i ? <Line key={`r${i}`} left={65} /> : null, <VStack key={x.id} spacing={0} frame={{ maxHeight: "infinity" }}><Lead x={x} slot={slot} to={view} size="row" /></VStack>])
-      : <Grid list={cells} left={left} next={next} slot={slot} to={view} size={low() ? 34 : cells.length < 5 ? 44 : 38} old={part === undefined ? done[0] : undefined} />}
+      : <Grid list={cells} left={left} next={next} slot={slot} to={view} size={low() ? 34 : cells.length < 5 ? 44 : 38} />}
     {roads.flatMap((x, i) => [i || cells.length ? <Line key={`l${i}`} /> : null, <Tap key={x.id} slot={slot} to={{ ...view, id: x.id }}><VStack spacing={0} frame={n < 5 ? { maxHeight: "infinity" } : { height: 54 }} contentShape="rect"><Road x={x} pic /></VStack></Tap>])}
     {n === 3 || (cells.length < 5 && !low()) ? button : null}
   </>)
 }
 
 export function Medium(p: P) {
-  const { data, slot } = p, { list, done } = data.tiles, open = opened(p), part = partOf(list, p.view), view: View = { part, page: p.view.page }, tight = !C.inApp && (Widget.displaySize?.height ?? 158) < 156
+  const { data, slot } = p, { list } = data.tiles, open = opened(p), part = partOf(list, p.view), view: View = { part, page: p.view.page }, tight = !C.inApp && (Widget.displaySize?.height ?? 158) < 156
   if (open) return <OpenM x={open} slot={slot} back={view} />
   if (!list.length) return <EmptyM data={data} />
   const { here, left, next } = cut(part === undefined ? list : list.filter(x => x.part === part), view, 6), [hero, ...rest] = here
   return (
     <VStack alignment="leading" spacing={0} padding={{ horizontal: 16, top: tight ? 7 : 9, bottom: tight ? 10 : 12 }} frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" }}>
       <Top {...p} view={view} />
-      {here.length > 4 ? <Grid list={here} left={left} next={next} slot={slot} to={view} size={tight ? 30 : 34} old={part === undefined ? done[0] : undefined} />
+      {here.length > 4 ? <Grid list={here} left={left} next={next} slot={slot} to={view} size={tight ? 30 : next || here.length > 5 ? 34 : 31} main={!tight} />
         : !rest.length ? <Only x={hero} slot={slot} to={view} tight={tight} />
         : <HStack spacing={14} frame={{ maxHeight: "infinity" }}>
           <Focus x={hero} slot={slot} to={view} tight={tight} />

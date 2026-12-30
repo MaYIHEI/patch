@@ -38,7 +38,7 @@ function Rest(props: { list: Tile[]; high: number; left: number; next?: View; sl
   const full = !over ? list : list.filter(moving).slice(0, Math.max(0, 2 * fit - list.length - +!!next)), cells = list.filter(x => !full.includes(x)), pairs = Math.ceil((cells.length + +!!next) / 2), rows = pairs + full.length
   const n = Math.min(done.length, 8, Math.floor((high - rows * 58 - 34) / 31)), old = n > 1 ? n : 0, each = Math.min(84, (high - (old ? old * 31 + 34 : 0)) / Math.max(1, rows))
   return <VStack alignment="leading" spacing={0} frame={{ height: high, alignment: "topLeading" }}>
-    {cells.length ? <VStack spacing={0} frame={{ height: each * pairs }}><Grid list={cells} left={left} next={next} slot={slot} to={to} size={each > 56 ? 44 : 36} old={to.part === undefined && !old ? done[0] : undefined} /></VStack> : null}
+    {cells.length ? <VStack spacing={0} frame={{ height: each * pairs }}><Grid list={cells} left={left} next={next} slot={slot} to={to} size={each > 56 ? 44 : 36} /></VStack> : null}
     {full.flatMap((x, i) => [i || cells.length ? <Line key={`l${i}`} left={56} /> : null, <Full key={x.id} x={x} slot={slot} to={to} high={each - 0.5} />])}
     {!rows ? done.length ? <VStack spacing={0} padding={{ top: 12 }}><Old done={done} n={Math.floor((high - 36) / 52)} gap={14} /></VStack> : null
       : old ? <><Line /><Spacer minLength={0} /><Lately done={done} n={old} /><Spacer minLength={0} /></> : null}
