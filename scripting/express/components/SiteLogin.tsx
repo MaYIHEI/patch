@@ -187,7 +187,7 @@ export function SiteLoginPage(props: { id: SiteId; onDone: () => void; bar?: any
         {cut ? <Button title="重新填手机号或账号" action={() => { start() }} /> : null}
         {over || fine || coded || ask || open || way === 'qr' ? null : <Note text={`点按钮就表示你同意${site.terms}。没注册过的手机号，平台可能会直接新建账号。`} />}
         <Note text={`手机号、密码和验证码只填进${brand.name}官方登录页，不保存。登录信息只存在这台设备的钥匙串里。${HINT[id] ?? ''}`} />
-        {id === 'pdd' ? <Group note="会抓包的人用，不会把 App 顶下线。装了 paperclip 拼多多签到脚本的，打开一次拼多多 App 再点「从 BoxJS 导入」，脚本每天续期，这里跟着换。没装脚本的，把抓到的带 PDDAccessToken 和 pdd_user_id 的整段 Cookie 复制下来，点「粘贴 Cookie」，组件每天自己续期一次。这段 Cookie 等于你的登录，别发给别人。">
+        {id === 'pdd' ? <Group note="会抓包的人用，不会把 App 顶下线。装了 paperclip 拼多多签到脚本的，打开一次拼多多 App 再点「从 BoxJS 导入」。没装脚本的，把抓到的带 PDDAccessToken 和 pdd_user_id 的整段 Cookie 复制下来，点「粘贴 Cookie」。两种都每天自动续期一次。这段 Cookie 等于你的登录，别发给别人。">
           <ActionRow icon="square.and.arrow.down" title="从 BoxJS 导入" action={run(importPdd)} />
           <ActionRow icon="doc.on.clipboard" title="粘贴 Cookie" action={run(async () => pastePdd(await Pasteboard.getString() ?? ''))} />
         </Group> : null}

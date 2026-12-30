@@ -44,8 +44,9 @@ scripting://import_scripts?urls=%5B%22https%3A%2F%2Fwww.imarkr.com%2Fapi%2Fgithu
   - 二维码可以存到相册，只有一台手机时去那个 App 的扫一扫里从相册选
   - 走不通时点「在这里显示官方页面」，或者「用官方网页登录」，登录后点右上角「完成」
   - 拼多多用手机号登录后，手机上的拼多多 App 可能会被退出登录；会抓包的可以用下面两种，不会顶掉 App
-    - 从 BoxJS 导入：代理软件装好 BoxJS 和 [paperclip 的拼多多签到脚本](https://github.com/MaYIHEI/paperclip/tree/testing/app/pinduoduo)，打开一次拼多多 App 再导入。脚本每天自动续期，换了新的登录这里会跟着换
-    - 粘贴 Cookie：不用脚本的人用。抓包找到带 `PDDAccessToken` 和 `pdd_user_id` 的那段 Cookie，整段复制，回来点「粘贴 Cookie」。每次更新时看一下，满一天就自己续期一次；好几天没打开、桌面上也没放小组件时不会续。过期了就重新抓一次。这段 Cookie 等于你的登录，只存在钥匙串里，别发给别人
+    - 从 BoxJS 导入：代理软件装好 BoxJS 和 [paperclip 的拼多多签到脚本](https://github.com/MaYIHEI/paperclip/tree/testing/app/pinduoduo)，打开一次拼多多 App 再导入，脚本换了新的登录这里会跟着换。开了每天签到的由脚本续期，没开的由组件自己续
+    - 粘贴 Cookie：不用脚本的人用。抓包找到带 `PDDAccessToken` 和 `pdd_user_id` 的那段 Cookie，整段复制，回来点「粘贴 Cookie」。过期了就重新抓一次。这段 Cookie 等于你的登录，只存在钥匙串里，别发给别人
+    - 自动续期：导入和粘贴的，每次更新时看一下，满一天没续过就续一次；好几天没打开、桌面上也没放小组件时不会续。用手机号或扫码登录的不续
   - 抖音的「获取验证码」和「登录」是抖音自己的按钮，要亲手点。要验证身份时先选一种方式，再用抖音扫页面上的二维码
   - 抖音要用 App 扫码确认时，点「把二维码存到相册」，再去抖音的扫一扫里从相册选
   - 丰巢要求滑块验证时这里登录不了，过几个小时再试

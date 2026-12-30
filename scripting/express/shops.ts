@@ -21,7 +21,7 @@ export const SHOPS: Record<ShopId, { name: string; orders: string; enter?: strin
 export const SHOP_IDS: ShopId[] = ['jd', 'pdd', ...STORE_IDS]
 
 type Kept = { name: string; value: string; domain: string; path: string; isSecure: boolean; isHTTPOnly: boolean }
-type Login = { cookies: Kept[]; state: 'ok' | 'expired'; refused?: boolean; box?: string; own?: number }      // refused: 后台没续上, 要打开脚本用网页再试. box: 上次从 BoxJS 读到的. own: 粘贴的, 自己续期, 存上次续的时间
+type Login = { cookies: Kept[]; state: 'ok' | 'expired'; refused?: boolean; box?: string; own?: number }      // refused: 后台没续上, 要打开脚本用网页再试. box: 上次从 BoxJS 读到的. own: 粘贴和导入的才有, 上次续期的时间
 /** 单独查到的运单号和最新物流, 按订单存 */
 type Way = { t: number; no: string; nos?: string[]; company?: string; group?: Parcel['group']; status?: string; last?: string; code?: string; station?: string; time?: string; ordered?: string; eta?: string; many?: boolean; list?: string; v?: 2 }      // 没有 v 的是旧版本查的, 可能漏了时间
 type Orders = { v: 3; b?: 2; t: number; items: Parcel[]; shape: string }      // v 不对的是旧版本存的, 重新查. b 不是 2 的存得不全, 早点重读
@@ -50,17 +50,17 @@ pddFresh.save = (token, sent) => {
 const pddOf = (x: Login | null, name = 'PDDAccessToken') => x?.cookies.find(c => c.name === name)?.value ?? ''
 const pddCookies = (token: string, uid: string, uin: string): Kept[] => Object.entries({ PDDAccessToken: token, pdd_user_id: uid, pdd_user_uin: uin }).filter(([, value]) => value).map(([name, value]) => ({ name, value, domain: '.yangkeduo.com', path: '/', isSecure: true, isHTTPOnly: true }))
 
-// 会抓包的人: paperclip 的拼多多签到脚本记下 App 的登录, 每天给它续期. 这里只从 BoxJS 读, 不自己续
-async function readBox(): Promise<{ token: string; cookies: Kept[] }> {
+// 会抓包的人: paperclip 的拼多多签到脚本记下 App 的登录, 开了每天签到的还会给它续期. at: 脚本上次续期或抓到新登录的时间
+async function readBox(): Promise<{ token: string; cookies: Kept[]; at: number }> {
   const text = await fetch('https://boxjs.com/query/data/pinduoduo_cookie', { timeout: 4 } as any).then(r => r.text()).catch(() => { throw new ParcelError('net', '连不上 BoxJS，确认代理软件开着、装了 BoxJS') })
   const got = parsedText(parsedText(text)?.val)
   if (!s(got?.token)) throw new ParcelError('login', 'BoxJS 里没有拼多多的登录，先装好拼多多签到脚本，再打开一次拼多多 App')
-  return { token: s(got.token), cookies: pddCookies(s(got.token), s(got.uid), s(got.uin)) }
+  return { token: s(got.token), cookies: pddCookies(s(got.token), s(got.uid), s(got.uin)), at: Number(got.updatedAt) || 0 }
 }
 export async function importPdd() {
-  const { token, cookies } = await readBox()
+  const { token, cookies, at } = await readBox()
   shopLogout('pdd')
-  saveLogin('pdd', { cookies, state: 'ok', box: token })
+  saveLogin('pdd', { cookies, state: 'ok', box: token, own: at })
 }
 /** 没装签到脚本的人: 粘贴抓包来的. 整段 Cookie、整个请求都认, 接口请求里的名字是 accesstoken 和 pdduid */
 export function pastePdd(text: string) {
@@ -71,7 +71,7 @@ export function pastePdd(text: string) {
   shopLogout('pdd')
   saveLogin('pdd', { cookies: pddCookies(token, uid, find('pdd_user_uin')), state: 'ok', own: 0 })
 }
-/** 粘贴的那份每天续一次, 和签到脚本发的是同一个请求. 过没过期由查订单时看, 没续上也不动它 */
+/** 每天续一次, 和签到脚本发的是同一个请求. 过没过期由查订单时看, 没续上也不动它 */
 const PDD_APP = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_0_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 ===  iOS/27.0.1 Model/iPhone15,3 BundleID/com.xunmeng.pinduoduo AppVersion/8.37.0 AppBuild/202612201602 pversion/0'
 async function keepOwn(from: Login) {
   const token = pddOf(from)
@@ -84,18 +84,23 @@ async function keepOwn(from: Login) {
   saveLogin('pdd', { ...old!, own: Date.now(), cookies: ok ? old!.cookies.map(c => c.name === 'PDDAccessToken' ? { ...c, value: fresh } : c) : old!.cookies })
   log(`拼多多续期: ${!ok ? `没续上, ${s(got.error_code) === '40001' ? '平台说登录失效了' : `代码 ${s(got.error_code) || '没有'}`}` : fresh === token ? '正常, 还是原来那个' : '换了新的'}`)
 }
-/** 每次查之前: 粘贴的看要不要续期; 从 BoxJS 来的看一眼签到脚本有没有换新登录, 只问本机的 BoxJS, 不碰拼多多, 过期了的也靠它恢复 */
+/** 每次查之前. 从 BoxJS 来的先看一眼脚本有没有换新登录, 只问本机的 BoxJS, 过期了的也靠它恢复. 再看要不要续期, 脚本一天内续过的不用 */
 export async function syncPdd() {
   const from = readLogin('pdd')
-  if (from?.own !== undefined && from.state === 'ok' && Date.now() - from.own > 86400_000) await keepOwn(from)
-  if (!from?.box) return
-  const got = await readBox().catch(() => null), old = readLogin('pdd')
-  if (!got || !old?.box || old.box !== from.box || got.token === old.box) return
-  const user = (all: Kept[]) => all.find(c => c.name === 'pdd_user_id')?.value
-  if (user(got.cookies) !== user(old.cookies)) shopLogout('pdd')          // App 换了账号, 以前的不留
-  saveLogin('pdd', { cookies: got.cookies, state: 'ok', box: got.token })
-  renew('pdd')
-  log('拼多多: 从 BoxJS 换了新的登录')
+  if (!from || (from.own === undefined && !from.box)) return          // 网页登录的不续
+  if (from.box) {
+    const got = await readBox().catch(() => null), old = readLogin('pdd')
+    if (old?.box !== from.box) return          // 途中换过登录
+    if (got && got.token !== old.box) {
+      const user = (all: Kept[]) => all.find(c => c.name === 'pdd_user_id')?.value
+      if (user(got.cookies) !== user(old.cookies)) shopLogout('pdd')          // App 换了账号, 以前的不留
+      saveLogin('pdd', { cookies: got.cookies, state: 'ok', box: got.token, own: got.at })
+      renew('pdd')
+      log('拼多多: 从 BoxJS 换了新的登录')
+    } else if (got && got.at > (old.own ?? 0)) saveLogin('pdd', { ...old, own: got.at })
+  }
+  const now = readLogin('pdd')
+  if (now?.state === 'ok' && Date.now() - (now.own ?? 0) > 86400_000) await keepOwn(now)
 }
 
 /** 能发给京东快递接口的 Cookie, 只要整个 jd.com 通用的 */
