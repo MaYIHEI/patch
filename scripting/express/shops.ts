@@ -1046,9 +1046,10 @@ export function trackIn(r: any): Track | undefined {
   if (g) return pddTrack(parsed(g) ?? {})
   const k = holder(r, 'addressNodes') ?? holder(r, 'hasPassTrackers') ?? holder(r, 'currentPoint')
   if (k) {                                              // 京东快递的
-    const gone = points(k.hasPassTrackers), path = gone.length ? gone : points(k.trackerDtos), man = points([k.delieryManPoint])[0]
-    const now = man ?? points(k.dynamicTracker?.dynamicRoutes).pop() ?? points([k.currentPoint])[0] ?? path[path.length - 1]
-    return now && (man || path.length > 1) ? { path, ahead: points(k.doNotPassTrackers), here: now, live: !!man } : undefined
+    // 路上常常只有没走的那条, 走过的才一个点. trackerDtos 是全程, 两条都没有时才用, 和官网一样
+    const gone = points(k.hasPassTrackers), ahead = points(k.doNotPassTrackers), path = gone.length || ahead.length ? gone : points(k.trackerDtos), man = points([k.delieryManPoint])[0]
+    const now = man ?? points(k.dynamicTracker?.dynamicRoutes).pop() ?? points([k.currentPoint])[0] ?? path[path.length - 1] ?? ahead[0]
+    return now && (man || path.length > 1 || ahead.length > 1) ? { path, ahead, here: now, live: !!man, ...(!man && path.length < 2 ? { note: '京东给的路线，车是最近一次记录的位置' } : {}) } : undefined
   }
   const n = holder(r, 'mapPointList')
   if (n) {                                              // 京东新版物流页的. 2 和 6 是包裹现在的位置
@@ -1309,8 +1310,15 @@ export async function kdTrace(x: Parcel, no: string, map: boolean): Promise<Trac
   if (!cookie || !/^JD/i.test(no)) return null
   const [steps, r] = await Promise.all([kdSteps(cookie, no).catch(() => []), map ? kdMap(cookie, no, x.group === 'moving').catch(() => null) : null])
   if (!steps.length) return null
-  const track = trackIn(r)
-  if (map) maps.jd = track ? '有 (京东快递)' : `京东快递没给, 字段: ${Object.keys(r?.content ?? r ?? {}).join(' ')}`
+  let track = trackIn(r)
+  if (map) {
+    // 只记数量和距离, 不记位置
+    const k = r?.content, n = (v: any) => points(v).length, km = (a: Point, b: Point) => Math.round(Math.hypot(a.latitude - b.latitude, (a.longitude - b.longitude) * Math.cos(b.latitude * Math.PI / 180)) * 111)
+    maps.jd = !k ? `京东快递没给, 字段: ${Object.keys(r ?? {}).join(' ')}` : `京东快递${track ? '有' : '没有'}路线: 走过 ${n(k.hasPassTrackers)}, 没走 ${n(k.doNotPassTrackers)}, 全程 ${n(k.trackerDtos)}, 两头 ${n(k.addressNodes)}, 途经 ${n(k.midNodes)}, 现在 ${n([k.currentPoint])}, 车 ${n(k.dynamicTracker?.dynamicRoutes)}, 快递员 ${n([k.delieryManPoint])}, 状态 ${s(k.waybillState)}${track?.ahead.length ? `, 没走的离车 ${km(track.ahead[0], track.here)} 到 ${km(track.ahead[track.ahead.length - 1], track.here)} 公里` : ''}`
+    log(maps.jd)
+  }
+  // 签收了的, 没走的那条其实也走完了
+  if (track && !track.live && track.path.length < 2 && (x.group === 'done' || groupBy(steps[0].status, steps[0].text) === 'done')) track = { path: track.ahead, ahead: [], here: track.ahead[track.ahead.length - 1], live: false }
   return { company: '京东快递', group: x.group, status: x.group === 'done' ? x.status : steps[0].status || x.status, steps, track, sign: kdSigns.get(no), eta: hints('jd').find(h => h.no === no.toUpperCase())?.eta }
 }
 
@@ -1395,7 +1403,8 @@ export async function jdMore(x: Parcel): Promise<(More & { steps?: Step[]; track
   const page = await directTrace(x, true).catch(() => null) ?? (x.group === 'done' ? null : await readPageWeb(x, false).catch(() => null))
   if (eraOf('jd') !== from) return null
   // 物流没问到, 路线可能已经有了
-  const track = page?.track ?? lines.get(id), road = track && !hit.data.track ? { track } : {}
+  // 京东快递的只有没走的那条时, 订单里的更全, 还可能有快递员的位置
+  const track = page?.track ?? lines.get(id), old = hit.data.track, road = track && (!old || (!old.live && old.path.length < 2)) ? { track } : {}
   lines.delete(id)
   if (!page) { hit.asked = false; hit.data = { ...hit.data, ...road }; return track ? road : null }          // 下次打开再试
   const part = whole(x, !!page.more?.packages, page.more?.packages, hit.data.group) ? { group: 'moving' as const, status: '部分包裹已签收' } : {}

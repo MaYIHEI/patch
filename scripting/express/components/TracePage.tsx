@@ -211,8 +211,10 @@ export function TracePage(props: { id: string; item?: Item }) {
       if (t.lock === 'wrong') sf4.tail = undefined          // 下拉时别拿错的再问
       const mine = !!t.steps.length && markOf(id).follow && !markOf(id).picked          // 自己标了已收到的不存, 不然放不回来
       if (mine) setMark(id, { seen: fromTrace(no, t), ...(sf4.tail ? { tail: sf4.tail } : {}) })
+      // 京东只给了没走的那条时, 更全的路线和快递员位置可能后到, 先不换
+      const thin = t.track && !t.track.live && t.track.path.length < 2 ? t.track : undefined
       // 这次没查到的, 原来显示的留着. 路线后到, 先留着原来的, 不然地图会没了又出来
-      setData(old => ({ ...t, ...(t.steps.length ? {} : old?.steps.length ? old : {}), track: t.track ?? old?.track }))
+      setData(old => ({ ...t, ...(t.steps.length ? {} : old?.steps.length ? old : {}), track: thin ? old?.track ?? thin : t.track ?? old?.track }))
       let man = false
       const kept = [!own && keepOpened(no, t), sfKeep(no, t.steps)].some(Boolean)
       if (own || mine || kept) changed()
@@ -237,7 +239,7 @@ export function TracePage(props: { id: string; item?: Item }) {
         if (d?.left || d?.man) setData(old => old && { ...old, left: d.left, track: d.man ? { path: old.track?.path ?? [], ahead: [], here: d.man, live: true, note: d.seenAt && `${d.seenAt.slice(5, 16)} 的位置` } : old.track })
       }
       // 地图慢的话让它自己读, 下拉不用等它
-      Promise.resolve(more).then(line => { if (!t.track && !line && !man && !inSf) { setData(d => d && { ...d, track: still(d.track) }); guess() } }).catch(e => setError(toError(e)))
+      Promise.resolve(more).then(line => { if (line || man) return; if (thin) setData(d => d && { ...d, track: thin }); else if (!t.track && !inSf) { setData(d => d && { ...d, track: still(d.track) }); guess() } }).catch(e => setError(toError(e)))
     } catch (e) { setError(toError(e)) }
   }
   const turning = useRef<Turning>({ pull: false, read: false, draw: () => {} }).current
